@@ -1,0 +1,10 @@
+# The bundle is a build output, reproducible from the repository at any commit by running
+# build.mjs. Committing it would put a second copy of proxy/src and config/ into the tree,
+# and the two would drift — which is the failure mode the build was written to prevent.
+dist/
+
+# A filled environment file. Every DGO_ENDPOINT_* value is a SAS-signed URL, which is a
+# credential; .env.example is the only one of these that may ever be committed.
+.env
+*.env
+!.env.example
