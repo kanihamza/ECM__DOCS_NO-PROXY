@@ -185,6 +185,29 @@ group('End to end — handleRequest');
     lastUpstream.body._identity?.role === 'operator', lastUpstream.body._identity?.role);
   check('the spoofed request still succeeds (stripped, not rejected)', spoof.status === 200);
 
+  /* AUDIT F-020. Stripping used to reach the top level and `payload` only, so an asserted
+     identity nested any deeper rode through untouched. These assert the whole body is walked
+     — nesting and arrays alike — and that a body too deep to sanitise is refused outright
+     rather than forwarded half-cleaned. */
+  await post('/dgo/SINGLE_ASSIGNMENT', sign({}), { payload: { record: { userEmail: 'boss@nitda.gov.ng', title: 'T' } } });
+  check('a deeply nested userEmail does NOT reach upstream',
+    !('userEmail' in (lastUpstream.body.payload?.record || {})), JSON.stringify(lastUpstream.body.payload));
+  check('the sibling field alongside it is preserved',
+    lastUpstream.body.payload?.record?.title === 'T');
+
+  await post('/dgo/SINGLE_ASSIGNMENT', sign({}), { payload: { items: [{ role: 'systemAdmin', id: 1 }, { id: 2 }] } });
+  check('an asserted role inside an array element does NOT reach upstream',
+    !('role' in (lastUpstream.body.payload?.items?.[0] || {})), JSON.stringify(lastUpstream.body.payload));
+  check('array shape and other elements survive stripping',
+    lastUpstream.body.payload?.items?.length === 2 && lastUpstream.body.payload.items[1].id === 2);
+
+  let nested = { userEmail: 'smuggled@nitda.gov.ng' };
+  for (let i = 0; i < 20; i++) nested = { n: nested };
+  const deep = await post('/dgo/SINGLE_ASSIGNMENT', sign({}), nested);
+  check('a body nested past the strip depth is REFUSED, not forwarded', deep.status === 400, deep.status);
+  check('the refusal names the reason', deep.body?.error === 'body_too_deeply_nested', deep.body?.error);
+  check('an over-deep body is audited', audits.some(a => a.event === 'proxy:body-too-deep'));
+
   check('no bearer → 401', (await post('/dgo/FETCH_ALL', null)).status === 401);
   check('a garbage token → 401', (await post('/dgo/FETCH_ALL', 'nonsense')).status === 401);
   check('a viewer calling a write contract → 403',

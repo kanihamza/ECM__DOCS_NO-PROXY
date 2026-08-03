@@ -1,15 +1,36 @@
 // NITDA AckFlow - Core System Configuration
-window.NITDA_CONFIG = {
-  // Microsoft Power Automate HTTP trigger endpoints
-  API_GET: "https://defaultca6a4b3f912349bcbcb927085ebbf1.a1.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/02a3a70f3dec4dcd9a85a244a60c65b9/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=DIStZ3aNpg87fB57xWi95xf6-10ON9xdKj8gtu6DXAU",
-  API_CREATE: "https://YOUR_FLOW_URL/create",   // Replace with your Live Flow 2 URL when ready
-  API_ACK: "https://YOUR_FLOW_URL/acknowledge",  // Replace with your Live Flow 3 URL when ready
+// Runtime endpoint configuration.
+//
+// The SAS-signed Power Automate URL that used to be hardcoded here was a credential:
+// possession alone authorises invoking the flow, and this file is served to every visitor.
+// It now reads from window.NITDA_LOCAL, supplied by the git-ignored config.local.js.
+//
+// ⚠️  THE COMMITTED SIGNATURE IS NOT REVOKED BY THIS CHANGE. It remains valid and readable
+// in Git history and inside ECM_DOCS_DEV.zip until it is ROTATED in Power Automate.
+//
+// With no config.local.js the workspace runs entirely on the local fallback store below,
+// which is the safe default.
+const _LOCAL = (typeof window !== 'undefined' && window.NITDA_LOCAL) || {};
 
-  // Fallback Engine Configuration (Prevents system failure if endpoints are default placeholders)
+window.NITDA_CONFIG = {
+  // Microsoft Power Automate HTTP trigger endpoints — supplied at deploy time, never committed.
+  API_GET: _LOCAL.API_GET || "",
+  API_CREATE: _LOCAL.API_CREATE || "",
+  API_ACK: _LOCAL.API_ACK || "",
+
+  // Fallback Engine Configuration (Prevents system failure if endpoints are unset)
   fallbackEngine: {
     enabled: true,
     storageKey: "nitda_ackflow_local_db"
   }
+};
+
+// Output escaping. This workspace previously had no escaper at all and rendered API-supplied
+// task fields straight into innerHTML. Every dynamic value must pass through this.
+window.ackEsc = function (v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
 };
 
 // Global Storage Controller to synchronize state between Dashboard, Email, and Ack pages

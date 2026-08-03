@@ -97,19 +97,50 @@ export function authorize(role, contractKey) {
  */
 export const CLIENT_ASSERTED_FIELDS = Object.freeze(['user', 'role', 'userEmail', 'actor', 'persona']);
 
+/**
+ * AUDIT F-020. This used to strip the top level and `payload` — exactly two levels, chosen to
+ * match the shapes the client happens to send today. The client is the one thing that cannot
+ * be relied on here: the attacker writes the body, so `{payload:{record:{userEmail}}}` or an
+ * array of items each carrying a `role` went through untouched. A control that stops at a
+ * fixed depth is a control against the current client, not against an attacker.
+ *
+ * Now every plain object and array in the body is walked. A WeakSet breaks cycles, and depth
+ * is bounded — both are reachable from the 8 MB request the parser will happily accept.
+ *
+ * The depth bound REJECTS rather than stopping quietly. Stopping quietly would reintroduce the
+ * same bug one level further down: nest the field at depth 13 and it rides through untouched.
+ * No legitimate body in this contract is twelve levels deep, so `tooDeep` is a signal the
+ * caller must act on, and handler.js turns it into a 400.
+ *
+ * Paths are reported in dotted/indexed form (`payload.items[2].role`) so the audit line says
+ * where the field actually was, not merely that something was removed.
+ */
+const MAX_DEPTH = 12;
+
 export function stripAssertedIdentity(body) {
-  if (!body || typeof body !== 'object') return { body, stripped: [] };
+  if (!body || typeof body !== 'object') return { body, stripped: [], tooDeep: [] };
   const stripped = [];
-  const clean = { ...body };
-  for (const f of CLIENT_ASSERTED_FIELDS) {
-    if (f in clean) { delete clean[f]; stripped.push(f); }
-  }
-  if (clean.payload && typeof clean.payload === 'object') {
-    const p = { ...clean.payload };
-    for (const f of CLIENT_ASSERTED_FIELDS) {
-      if (f in p) { delete p[f]; stripped.push(`payload.${f}`); }
+  const tooDeep = [];
+  const seen = new WeakSet();
+
+  const walk = (node, pathPrefix, depth) => {
+    if (node === null || typeof node !== 'object') return node;
+    if (seen.has(node)) return node;                       // cycle — do not recurse
+    if (depth > MAX_DEPTH) { tooDeep.push(pathPrefix); return node; }
+    seen.add(node);
+
+    if (Array.isArray(node)) {
+      return node.map((v, i) => walk(v, `${pathPrefix}[${i}]`, depth + 1));
     }
-    clean.payload = p;
-  }
-  return { body: clean, stripped };
+
+    const out = {};
+    for (const [k, v] of Object.entries(node)) {
+      const here = pathPrefix ? `${pathPrefix}.${k}` : k;
+      if (CLIENT_ASSERTED_FIELDS.includes(k)) { stripped.push(here); continue; }
+      out[k] = walk(v, here, depth + 1);
+    }
+    return out;
+  };
+
+  return { body: walk(body, '', 0), stripped, tooDeep };
 }

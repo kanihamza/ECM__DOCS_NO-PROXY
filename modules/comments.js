@@ -6,10 +6,13 @@ function scopeRef(s) {
   return a ? (a.referenceId || a.id) : null;
 }
 export async function mount(el){hydrateGovernance();render(el); }
+/* The `Scoped to …` subtitle below is escaped even though head() currently discards its
+   second argument (core/ui.js:50 renders only the title). It is not a live sink today; it
+   is escaped so that giving head() a visible subtitle later cannot silently open one. */
 function render(el) {
   const s = State.get(); const ref = scopeRef(s);
   const items = ref ? s.comments.filter(c => c.referenceId === ref) : s.comments;
-  el.innerHTML = `<div class="workspace">${head('Comments', ref ? `Scoped to ${ref}` : 'All comments across the workspace.')}
+  el.innerHTML = `<div class="workspace">${head('Comments', ref ? `Scoped to ${esc(ref)}` : 'All comments across the workspace.')}
     <div class="toolbar"><span class="meta">${ref ? `Reference ${esc(ref)} · ${items.length} comment(s)` : `${items.length} comment(s)`}</span>
       <div>${ref ? '<button class="btn ghost" data-clear-scope>Show All</button>' : ''}<button class="btn ghost" data-refresh>Refresh</button></div></div>
     <div class="panel"><div class="thread">${items.length ? items.map(c => `<div class="msg ${c.author === s.profile.email ? 'mine' : ''}"><span class="who">${esc(c.author)} · ${esc(fmtDateTime(c.ts))} ${c.referenceId ? '· ' + esc(c.referenceId) : ''}</span>${esc(c.body)}</div>`).join('') : '<p class="meta">No comments yet.</p>'}</div>

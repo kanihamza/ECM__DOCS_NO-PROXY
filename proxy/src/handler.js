@@ -88,7 +88,14 @@ export async function handleRequest(req, deps) {
   }
 
   // ── §2.4 — discard anything the client asserted about who it is
-  const { body: cleanBody, stripped } = stripAssertedIdentity(req.body || {});
+  const { body: cleanBody, stripped, tooDeep } = stripAssertedIdentity(req.body || {});
+  // A body nested past the strip depth cannot be sanitised, so it is refused rather than
+  // forwarded partially cleaned. Nothing in this contract legitimately nests that deep.
+  if (tooDeep.length) {
+    audit({ event: 'proxy:body-too-deep', correlationId, contractKey, subject: identity.subject,
+            paths: tooDeep.slice(0, 10), at: new Date().toISOString() });
+    return json(400, { ok: false, error: 'body_too_deeply_nested', correlationId });
+  }
   if (stripped.length) {
     audit({ event: 'proxy:asserted-identity-stripped', correlationId, contractKey,
             subject: identity.subject, fields: stripped, at: new Date().toISOString() });

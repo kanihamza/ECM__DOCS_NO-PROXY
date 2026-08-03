@@ -87,12 +87,20 @@ The three ECM Activity Hub Portal findings open since the first audit are closed
 | Risk | Severity | Standing |
 |---|---|---|
 | No server-side enforcement **running** | **High** | Implementation complete in `proxy/`; every control stays advisory until it is deployed. |
-| 22 pilot signatures unrotated | **Low** | Pilot-only endpoints, repository private. Rotate at convenience. |
-| Governance spine untested | — | **Closed.** 63 assertions, verified by negative control. |
-| ECM Portal identity client-controlled | — | **Closed.** F-001 … F-005. |
+| 31 signatures unrotated | **High** | Re-rated — see below. Baselined with an expiry in `tests/secrets-baseline.txt`. |
+| Governance spine untested | — | **Closed.** 88 assertions, verified by negative control. |
+| ECM Portal identity client-controlled | — | **Closed.** F-001 … F-006. |
 | `overrides` cascade debt unmeasured | **Low** | Documented in `styles/index.css`. |
 
-**Materially reduced this period:** the repository is private, so the personal-data exposure and public credential readability are closed. The signatures still warrant rotation, but the urgency is gone.
+**On the signature re-rating (AUDIT F-024).** This row read *22 pilot signatures unrotated · **Low** · Pilot-only endpoints, repository private. Rotate at convenience.* Three things were wrong with it:
+
+- **The count.** 31, not 22 — the tracked `ECM_DOCS_DEV.zip` carries nine signatures that appear nowhere else. See README § Security status.
+- **"Pilot-only" is unverified.** Nothing in this repository establishes that these endpoints are separated from production. The manifest they came from is titled `UNREDACTED` and its entries name flows such as "Deployed Create task" and "optimized bulk assign". The claim may well be true; it is not evidenced here, and a severity resting on it is resting on nothing.
+- **"Repository private" is a control that can lapse in one click,** and it never applied to anyone who already had a clone.
+
+Additionally, `npm run setup` distributed these credentials on demand to anyone who could clone the repository, extracting them from the archive with no trace at the flow (AUDIT F-001). That path has been severed — endpoints now come from the environment or a file the operator supplies — but every signature handed out while it existed is still valid.
+
+Rated **High** until rotation. Rotation is a Power Automate operation and cannot be performed from this repository; it is the one outstanding item that no in-repo change can close.
 
 ---
 

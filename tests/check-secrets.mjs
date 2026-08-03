@@ -15,8 +15,13 @@
  * The baseline may only shrink. If a baselined file no longer contains a signature, this
  * says so and fails, so the list cannot silently drift out of date.
  *
+ * Each baseline entry also carries an EXPIRY (`<path>  YYYY-MM-DD`). Past it the check
+ * fails. Without one, "reported but not failing" is indistinguishable from "accepted
+ * forever" — the exemption outlives the reason for it, and an unrotated credential ages
+ * into the background. An expiry forces the question back into review on a fixed date.
+ *
  * Usage:  node tests/check-secrets.mjs
- * Exit:   0 = no new leaks and the baseline is accurate, 1 = otherwise
+ * Exit:   0 = no new leaks, baseline accurate, nothing expired. 1 = otherwise
  */
 
 import { execFileSync } from 'node:child_process';
@@ -123,13 +128,33 @@ for (const file of trackedFiles) {
   affected.push({ file, distinct: new Set(found).size });
 }
 
-const baseline = fs.existsSync(BASELINE)
-  ? new Set(fs.readFileSync(BASELINE, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')))
-  : new Set();
+/**
+ * Baseline lines are `<path>  YYYY-MM-DD`. A line with no date is itself a failure: it is
+ * an exemption with no end, which is the thing this format exists to prevent.
+ */
+const baseline = new Map();   // path -> { expires: 'YYYY-MM-DD' | null, line: number }
+const malformed = [];
+if (fs.existsSync(BASELINE)) {
+  fs.readFileSync(BASELINE, 'utf8').split('\n').forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const m = line.match(/^(\S+)\s+(\d{4}-\d{2}-\d{2})$/);
+    if (!m) { malformed.push({ line: i + 1, text: line }); baseline.set(line.split(/\s+/)[0], { expires: null }); return; }
+    baseline.set(m[1], { expires: m[2] });
+  });
+}
 
 const affectedPaths = new Set(affected.map(a => a.file));
 const added = affected.filter(a => !baseline.has(a.file));
-const cleared = [...baseline].filter(f => !affectedPaths.has(f)).sort();
+const cleared = [...baseline.keys()].filter(f => !affectedPaths.has(f)).sort();
+
+// Compared as ISO strings — lexicographic order is chronological order for YYYY-MM-DD, and
+// this avoids a timezone shifting the verdict by a day either side of the boundary.
+const today = new Date().toISOString().slice(0, 10);
+const expired = [...baseline.entries()]
+  .filter(([f, v]) => affectedPaths.has(f) && v.expires && v.expires < today)
+  .map(([f, v]) => ({ file: f, expires: v.expires }))
+  .sort((a, b) => a.expires.localeCompare(b.expires));
 
 // Per-file counts sum higher than the global figure because the same signature appears in
 // several files. Rotation is per signature, so the global count is the one that matters.
@@ -148,16 +173,37 @@ if (cleared.length) {
   console.error('\nRemove them from tests/secrets-baseline.txt so the ratchet stays tight.\n');
 }
 
-if (affected.length && !added.length && !cleared.length) {
+if (malformed.length) {
+  console.error('\n❌ Baseline entries missing an expiry date:\n');
+  for (const m of malformed) console.error(`   line ${m.line}: ${m.text}`);
+  console.error('\nEvery entry needs  <path>  YYYY-MM-DD. An exemption with no end date is a');
+  console.error('permanent one, and these are meant to be outstanding, not accepted.\n');
+}
+
+if (expired.length) {
+  console.error('\n❌ Baselined exposure is PAST ITS EXPIRY:\n');
+  for (const e of expired) console.error(`   ${e.file}  (expired ${e.expires}, today ${today})`);
+  console.error('\nThe grace period for these signatures has run out. Rotate them in Power');
+  console.error('Automate, then remove the file from the tree and from the baseline. If');
+  console.error('rotation genuinely cannot happen yet, extend the date in a commit that says');
+  console.error('why — that record is the point of the expiry.\n');
+}
+
+const failing = added.length || cleared.length || malformed.length || expired.length;
+
+if (affected.length && !failing) {
   console.log(
     `⚠️  ${affected.length} baselined file(s) carry ${totalDistinct} globally distinct SAS signature(s).`
   );
   console.log('   These are gap G-03 in CAPABILITY_ASSESSMENT_R11.6.md and remain OUTSTANDING.');
   console.log('   Rotation in Power Automate must happen before removal — deleting a file');
   console.log('   revokes nothing. Not failing the build on already-known exposure.\n');
-  for (const a of affected) console.log(`   ${a.file}  (${a.distinct} distinct${a.members ? `, in ${a.members} archived file(s)` : ''}${a.note ? ` — ${a.note}` : ''})`);
+  for (const a of affected) {
+    const exp = baseline.get(a.file)?.expires;
+    console.log(`   ${a.file}  (${a.distinct} distinct${a.members ? `, in ${a.members} archived file(s)` : ''}${a.note ? ` — ${a.note}` : ''})${exp ? `  expires ${exp}` : ''}`);
+  }
 }
 
-if (!affected.length && !cleared.length) console.log('✅ No SAS signatures in tracked files.');
+if (!affected.length && !failing) console.log('✅ No SAS signatures in tracked files.');
 
-process.exit(added.length || cleared.length ? 1 : 0);
+process.exit(failing ? 1 : 0);

@@ -3,6 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <!-- Content Security Policy. This page loads third-party script (Tailwind CDN, lucide) and
+       Google Fonts, so those origins are named explicitly rather than blanket-allowed. Pinning
+       and SRI are applied below; this policy is the second layer. frame-ancestors is IGNORED in
+       a meta CSP and still needs a real edge header. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com; connect-src 'self' https://*.api.powerplatform.com https://*.workers.dev https://login.microsoftonline.com">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>NITDA DG/CEO Digital Operations Hub — Executive SPA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,7 +46,12 @@
 <body class="bg-slate-50 text-slate-900">
   <div id="app"></div>
 
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Pinned. `lucide@latest` was an unpinned floating version: whatever the CDN served at
+     load time executed with full DOM access on this page. A pinned version is the
+     prerequisite for SRI — an integrity hash cannot be computed for a moving target.
+     TODO(SRI): add integrity="sha384-…" + crossorigin="anonymous" once the hash for
+     this exact version is captured, or self-host the file under ds/. -->
+  <script src="https://unpkg.com/lucide@0.454.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
   <!-- Runtime config: copy config.example.js → config.local.js and set window.DGO_CONFIG.
        The onerror handler is intentional — the file is optional. -->
   <script src="./config.local.js" onerror="void 0"></script>

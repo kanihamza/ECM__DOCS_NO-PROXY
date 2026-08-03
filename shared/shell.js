@@ -10,6 +10,7 @@ import { CommandPalette, ToastHost } from './components.js';
 import { installAccessibilityShortcuts, afterRouteChange } from './accessibility.js';
 import { allWorkspaceCommands, guideFor } from './workspace-guide.js';
 import { canCurrentUserAccess } from '../core/current-user.js';
+import { endpointConfigStatus } from '../config/endpoints.config.js';
 
 const I = Object.freeze({home:'⌂','ecm-erp-charter':'⚖',correspondence:'✉','single-assignment':'▣',orchestrator:'⌘','response-tracking':'↔',approvals:'✓',dispatch:'➤',settings:'⚙',activities:'▤','bulk-assignment':'∞',lookup:'⌕',archive:'◇',registry:'▣',comments:'◌',reports:'R',statistics:'∑',executive:'E',assistant:'✦','operator-hud':'O',diagnostics:'D','user-admin':'U'});
 
@@ -23,10 +24,11 @@ const NAV_DRAWER_MAX = 900;
 if (typeof HTMLElement !== 'undefined' && typeof customElements !== 'undefined') {
 class Shell extends HTMLElement{
   connectedCallback(){ this._installed=false; this.render(); this._off=State.on(()=>this.refreshIdentityAndNav()); Router.start(); if(!this._installed){ installAccessibilityShortcuts(this); this._installed=true; } }
-  disconnectedCallback(){ this._off?.(); }
+  disconnectedCallback(){ this._off?.(); this._bannerRO?.disconnect(); this._bannerRO=null; }
   render(){
     const s=State.get(); const route=Router.path(); const theme=normalizeTheme(s.settings.theme); const density=normalizeDensity(s.settings.density); applyRootAttributes(route,{theme,density});
     this.innerHTML=`<div class="dgo-ministry-bar">Federal Ministry of Communications, Innovation & Digital Economy</div>
+    ${this.configBannerHtml()}
     <div class="dgo-shell-grid" data-shell-grid>
       <aside class="dgo-sidebar" aria-label="Primary navigation" data-nav>
         <div class="dgo-brand-lockup"><img src="assets/dgo-mark.svg" alt="" aria-hidden="true"><span><b>DG<span>O</span> Digital Ops</b><small>An Initiative of NITDA</small></span></div>
@@ -52,7 +54,37 @@ class Shell extends HTMLElement{
     <div class="dgo-scrim" data-scrim hidden></div>
     <div class="dgo-live-region" aria-live="polite" data-live-region></div>
     ${ToastHost()}${CommandPalette()}`;
-    this.bind(); this.active(route); this.watchNavBreakpoint(); this.syncNavInert();
+    this.bind(); this.active(route); this.watchNavBreakpoint(); this.syncNavInert(); this.watchConfigBanner();
+  }
+  /* AUDIT F-013. An unconfigured build is visually indistinguishable from a working one with
+     no data — same shell, same nav, same empty workspaces. This states the difference on
+     screen instead of in the console. Only the zero-endpoint case is banner-worthy: `partial`
+     is the pilot's normal posture (not every contract was ever provisioned) and Diagnostics
+     already enumerates which keys are unset, so banner-ing it would train people to ignore it.
+     role="status" rather than "alert": it is a standing condition, not an interruption. */
+  configBannerHtml(){
+    const cfg = endpointConfigStatus();
+    if (cfg.state !== 'unconfigured') return '';
+    return `<div class="dgo-config-banner" role="status" data-config-banner>
+      <b>No backend configured.</b>
+      <span>All ${cfg.total} endpoint URLs are unset, so nothing can load and no action can be submitted. This is a configuration gap, not an outage.</span>
+      <a href="#/diagnostics">Open Diagnostics</a>
+    </div>`;
+  }
+  /* The grid is sized `calc(100dvh - ministry - banner)`, so --dgo-shell-banner-h has to equal
+     the banner's REAL height or the shell overflows a viewport that cannot scroll
+     (html/body/grid are all overflow:hidden — the footer just disappears). A per-breakpoint
+     CSS guess was wrong the moment the text wrapped to a different number of lines: 34px
+     reserved against 110px rendered at 390px wide. Measure it instead. */
+  watchConfigBanner(){
+    const el = this.querySelector('[data-config-banner]');
+    const root = document.documentElement;
+    this._bannerRO?.disconnect();
+    this._bannerRO = null;
+    if (!el) { root.style.removeProperty('--dgo-shell-banner-h'); return; }
+    const sync = () => root.style.setProperty('--dgo-shell-banner-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    sync();
+    if (typeof ResizeObserver !== 'undefined') { this._bannerRO = new ResizeObserver(sync); this._bannerRO.observe(el); }
   }
   navHtml(){ return NavGroups.map(g=>{ const routes=VisibleWorkspaces.filter(w=>g.routes.includes(w.route)).map(w=>Routes.find(r=>r.path===w.route)).filter(r=>r&&canCurrentUserAccess(r.path)); if(!routes.length) return ''; return `<div class="dgo-nav-group"><div class="dgo-nav-group__label">${esc(g.group)}</div>${routes.map(r=>`<a class="dgo-sidebar__item" href="#/${r.path}" data-route="${esc(r.path)}" title="${esc(r.label)}"><span class="dgo-nav-icon" aria-hidden="true">${I[r.path]||'•'}</span><span>${esc(r.label)}</span></a>`).join('')}</div>`; }).join(''); }
   bind(){

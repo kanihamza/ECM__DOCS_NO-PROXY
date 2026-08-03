@@ -65,5 +65,38 @@ export const EndpointContracts = Object.freeze({
 });
 export const EndpointKeys = Object.freeze(Object.keys(EndpointContracts));
 export const ConfiguredEndpointKeys = Object.freeze(Object.keys(EndpointUrls));
-export const endpointUrl = key => EndpointUrls[key] || ''; 
+export const endpointUrl = key => EndpointUrls[key] || '';
 export const endpointContract = key => EndpointContracts[key] || null;
+
+/**
+ * Runtime configuration posture.
+ *
+ * AUDIT F-013. Missing configuration used to degrade silently: every URL resolved to '',
+ * data-client threw "Endpoint … is not configured", boot caught it into
+ * `runtime.lastLoad.offline` and emitted one console.warn. A deployment that shipped without
+ * config/config.local.js rendered IDENTICALLY to a working one — same shell, same navigation,
+ * same empty workspaces — and the only difference was a console line nobody was watching.
+ * "No data yet" and "this build was never configured" have to be distinguishable.
+ *
+ * `state` is:
+ *   'unconfigured' — zero endpoints resolve. The build cannot reach any backend at all.
+ *   'partial'      — some resolve. Expected: the pilot never configured every contract.
+ *   'configured'   — all resolve.
+ *
+ * A placeholder counts as unset: config.example.js ships `sig=ROTATE_ME` and setup-local.mjs
+ * writes the same, so treating those as configured would report a placeholder build as ready.
+ */
+const _isPlaceholder = u => /ROTATE_ME|YOUR_ENV|YOUR_API_GATEWAY/.test(u);
+export function endpointConfigStatus() {
+  // EndpointUrls (17), not EndpointContracts (19): DISPATCH_OUTBOUND and ARCHIVE_REFERENCE are
+  // contracts that route over the DYNAMIC_ACTIONS URL, so they are not separately configurable
+  // and counting them would report two URLs that can never be set.
+  const keys = Object.keys(EndpointUrls);
+  const set = keys.filter(k => EndpointUrls[k] && !_isPlaceholder(EndpointUrls[k]));
+  return Object.freeze({
+    total: keys.length,
+    configured: set.length,
+    unset: Object.freeze(keys.filter(k => !set.includes(k))),
+    state: set.length === 0 ? 'unconfigured' : set.length === keys.length ? 'configured' : 'partial',
+  });
+}

@@ -70,9 +70,11 @@ jobs:
     name: Link check
     runs-on: ubuntu-latest
     needs: imports
-    # Crawls live pages and depends on external hosts being reachable; informational only
-    # so a flaky CDN cannot block a merge.
-    continue-on-error: true
+    # GATING (AUDIT F-014). This was continue-on-error on the stated grounds that it "depends
+    # on external hosts being reachable". It does not: scripts/check-links.mjs skips every
+    # off-origin URL, so the result is a fact about this tree and nothing else. The crawl of
+    # all four apps completes in under a second. A broken same-origin link is a real defect
+    # and should stop a merge.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,6 +83,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:links
+
+  # Separate, advisory: whether third-party hosts answer today is not a property of this
+  # repository, so it is reported but never blocks.
+  links-external:
+    name: Link check (external, advisory)
+    runs-on: ubuntu-latest
+    needs: imports
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check-links.mjs --external
 
   secrets:
     name: Secret scan

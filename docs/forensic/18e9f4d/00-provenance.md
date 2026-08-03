@@ -114,6 +114,14 @@ the CONTRIBUTING.md contradiction v3.1 flags does not exist.
 
 ## 0.4 §5.3 Secret triage
 
+> **Post-publication redaction.** As originally written, this document reproduced **four**
+> live 43-character SAS signatures verbatim — one from `newack/config.js` (§0.4.1) and three
+> from `document-portal/js/data.js` history (§0.4.6) — reproducing bearer credentials inside
+> the audit deliverable that reported them. `tests/check-secrets.mjs` correctly flagged this
+> file as a NEW leak. All four are now `<REDACTED-43-CHAR-SAS-SIGNATURE…>` here and in the
+> superseded `177d992/` copy. Nothing else was altered, and redaction revokes nothing: all
+> four remain live in Git history and in `ECM_DOCS_DEV.zip` until rotated in Power Automate.
+
 ### 1. `newack/config.js` — live-shaped signature, committed
 
 `CONFIRMED-PRESENT`.
@@ -122,7 +130,7 @@ the CONTRIBUTING.md contradiction v3.1 flags does not exist.
 $ rg -n 'sig=[A-Za-z0-9_-]{20,}' newack/config.js
 4:  API_GET: "https://defaultca6a4b3f912349bcbcb927085ebbf1.a1.environment.api.powerplatform.com:443/
 powerautomate/automations/direct/workflows/02a3a70f3dec4dcd9a85a244a60c65b9/triggers/manual/paths/
-invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=DIStZ3aNpg87fB57xWi95xf6-10ON9xdKj8gtu6DXAU",
+invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=<REDACTED-43-CHAR-SAS-SIGNATURE>",
 ```
 
 Not a placeholder. The repository's own convention is visibly different:
@@ -209,12 +217,12 @@ source. The three historical signatures remain in history and in the ZIP.
 
 ```
 $ git log --all -p -- newack/config.js | rg -o 'sig=[A-Za-z0-9_-]{20,}' | sort -u
-sig=DIStZ3aNpg87fB57xWi95xf6-10ON9xdKj8gtu6DXAU
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE>
 
 $ git log --all -p -- document-portal/js/data.js | rg -o 'sig=[A-Za-z0-9_-]{20,}' | sort -u
-sig=FUeporOryvRDWA7z561j4LsLY4ey3YjUsgUCIqhEzyU
-sig=Yef7pmj6yGBRszqaS9BT7gosu2gYlaheAfqhmSgAJuo
-sig=jVUOseIHw17BG3tMiZfBMCEVSN1a65vOSLtsKURgr98
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE-1>
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE-2>
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE-3>
 ```
 
 ### 7. Chronology — baseline post-dates the credentials

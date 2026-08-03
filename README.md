@@ -10,11 +10,13 @@ Client-side web applications powering NITDA's Digital Operations platform, plus 
 
 **This repository must not be made public in its current state.**
 
-1. **4 live Power Automate SAS signatures remain in 2 tracked files** — `document-portal/js/data.js` (3) and `newack/config.js` (1) — both client-delivered. A SAS-signed URL is a bearer credential: possession alone authorizes invoking the flow.
+1. **31 distinct Power Automate SAS signatures require rotation.** A SAS-signed URL is a bearer credential: possession alone authorizes invoking the flow.
 
-   **22 distinct signatures were public before the structural cleanup.** Removing the files did not revoke them. **All 22 must be rotated**, not only the 4 still present.
+   No signature remains in a client-delivered source file — `document-portal/js/data.js` and `newack/config.js` both now read from a git-ignored `config.local.js`. That is not a fix. It changes where the credential is *served from*; it does not change whether the credential *works*.
 
-   **Rotate every one of them in Power Automate.** Deleting the files revokes nothing, and neither does rewriting history. Rotation must come first. `npm run test:secrets` lists the affected files; `tests/secrets-baseline.txt` tracks them.
+   The figure is **31, not 22** (AUDIT F-023, corrected). 22 were ever committed as loose files. `ECM_DOCS_DEV.zip` — tracked, 17 MB, served over HTTPS by GitHub exactly like any `.js` file — carries **31**, a strict superset: the same 22 plus 9 that never appeared anywhere else. A rotation programme scoped to 22 leaves nine live.
+
+   **Rotate all 31 in Power Automate.** Deleting a file revokes nothing, and neither does rewriting history. Rotation comes first. Reproduce the count with `npm run test:secrets`; `tests/secrets-baseline.txt` tracks the affected files and carries an expiry date past which the check fails.
 
 2. **Authentication is provisioned but INERT.** The platform is in development; the auth layer is complete on the client side and switched off so the pilot loop stays frictionless. While inert, caller identity travels as a client-asserted `userEmail` from `localStorage` and RBAC is advisory only — editing one storage key escalates a viewer to `systemAdmin`.
 
@@ -51,9 +53,12 @@ All are zero-build: no bundler, no transpilation, no server-side rendering. They
 
 On GitHub: **Code → Codespaces → Create codespace on main**.
 
-It installs dependencies, wires the pilot endpoints and starts the server by itself.
+It installs dependencies, writes the local config files and starts the server by itself.
 When port 8080 forwards, the platform opens. No terminal, no Node, no local clone —
 works from a tablet or phone.
+
+It does **not** wire endpoints — see Option B for how to supply them. Until you do, the apps
+run with no backend and say so.
 
 ### Option B — on your own machine
 
@@ -65,15 +70,32 @@ Needs Node 20 or newer.
 npm install && npm run go
 ```
 
-`npm run go` wires the pilot endpoints and starts the server. Nothing else to configure.
+`npm run go` writes the two git-ignored config files and starts the server. The apps boot and
+every screen renders; nothing loads, because no backend is configured yet — the shell says so
+in a banner rather than looking like an empty dataset.
 
-It recovers the Power Automate endpoints from the archived operations manifest in
-`ECM_DOCS_DEV.zip` and writes `config/config.local.js` and
-`ECM_ActivityHub_Portal/config.local.js` — both git-ignored, so nothing is committed.
-It never overwrites an existing config unless you pass `--force`.
+**`npm run setup` no longer extracts credentials from `ECM_DOCS_DEV.zip`.** It used to, which
+made `npm run go` a one-command credential-distribution path for anyone who could clone the
+repository (AUDIT F-001). Supply endpoints yourself, one of three ways:
+
+```bash
+# 1. environment variables, one per contract key
+DGO_ENDPOINT_FETCH_ALL="https://…/invoke?sig=…" npm run setup
+
+# 2. a dotenv-style file you keep outside the repository
+npm run setup -- --from-env-file ~/dgo-endpoints.env
+
+# 3. a JSON file: { "FETCH_ALL": "https://…", … }
+npm run setup -- --from-json ~/dgo-endpoints.json
+```
+
+Supply nothing and placeholders are written — every call fails gracefully and Diagnostics
+reports each unconfigured contract. An existing config is never overwritten without `--force`.
 
 Authentication stays **inert** for local testing: no sign-in, no token, identity from the
-local profile. Exactly as the pilot has always behaved.
+local profile. Exactly as the pilot has always behaved. Note that the ECM Portal's route
+guard is evaluated even so, and its default `Officer` identity cannot open `/admin`, `/audit`
+or `/directory` — see `ECM_ActivityHub_Portal/config.example.js` to grant yourself a role.
 
 ```bash
 npm run setup            # wire config only

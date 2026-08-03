@@ -1,14 +1,17 @@
 import { Store, setRoute } from "./store.js";
 import { renderApp } from "../views/layout.js";
-import { getIdentity, isAuthEnforced } from "./auth.js";
+import { getIdentity } from "./auth.js";
 
 /* AUDIT.md F-004 / F-005. The router had no authorization predicate and the sidebar
    rendered privileged destinations unconditionally. ROUTE_ROLES declares which roles may
    open which route; canOpen() is consulted by the router and by the sidebar.
 
    This is a UX control, not a security boundary — a client-side guard can always be
-   bypassed. The boundary is the server, per AUTHENTICATION_CONTRACT.md §2. While auth is
-   inert the guard is permissive by design, so development and pilots are unaffected. */
+   bypassed. The boundary is the server, per AUTHENTICATION_CONTRACT.md §2.
+
+   The guard evaluates whether or not authentication is enforced. See canOpen() below for
+   why, and ECM_ActivityHub_Portal/config.example.js for how to grant yourself a
+   privileged role while auth is inert. */
 export const ROUTE_ROLES = Object.freeze({
   "/admin": ["SystemAdmin", "DGCEO"],
   "/audit": ["SystemAdmin", "DGCEO", "COS"],
@@ -18,7 +21,15 @@ export const ROUTE_ROLES = Object.freeze({
 export function canOpen(route) {
   const allowed = ROUTE_ROLES[route];
   if (!allowed) return true;                 // unrestricted route
-  if (!isAuthEnforced()) return true;        // inert: permissive, development unchanged
+
+  /* The guard used to `return true` unconditionally while auth was inert, which meant
+     ROUTE_ROLES was never consulted in the shipped default and /admin, /audit and
+     /directory opened for any visitor. It now evaluates in BOTH postures.
+
+     This is still a UX control, not a security boundary — the boundary is the server, per
+     AUTHENTICATION_CONTRACT.md §2. But a control that is inert by default teaches operators
+     that the restriction does not exist, and it hides the misconfiguration where a role is
+     never populated. Evaluating always makes both visible. */
   const role = getIdentity(Store).role;
   return !!role && allowed.includes(role);
 }

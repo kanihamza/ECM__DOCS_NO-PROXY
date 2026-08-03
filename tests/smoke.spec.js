@@ -17,10 +17,28 @@ const OPTIONAL_404 = [
   /\/config\/config\.local\.js$/,
   /\/ECM_ActivityHub_Portal\/config\.local\.js$/,
   /\/document-portal\/config\.local\.js$/,
+  /\/newack\/config\.local\.js$/,
 ];
 
 const isExternal = url => EXTERNAL.some(re => re.test(url));
 const isOptional = url => OPTIONAL_404.some(re => re.test(url));
+
+/**
+ * Refuse every third-party request for the duration of a test.
+ *
+ * Whether unpkg answers today is not a fact about this repository, and a page that waits on
+ * it never reaches `networkidle` — the run then fails with a timeout that says nothing about
+ * the code. Blocking makes the result depend only on the tree, and it doubles as a real
+ * assertion: the app must render without its CDN, since the CDN is exactly what a restricted
+ * government network will drop.
+ */
+async function blockExternal(page) {
+  await page.route('**/*', route => {
+    const url = route.request().url();
+    if (url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1')) return route.continue();
+    return route.abort();
+  });
+}
 
 /** Collect page errors, console errors and same-origin 4xx/5xx for a page. */
 function watch(page) {
@@ -142,13 +160,220 @@ test.describe('DGO R11.6 root runtime', () => {
   });
 });
 
+/**
+ * ECM Activity Hub Portal.
+ *
+ * AUDIT F-015. This suite was ONE test: load index.html, assert no 4xx. The portal has 19
+ * pages, 13 services and two routers, none of which were exercised — and that is why F-006
+ * (the route guard that returned true unconditionally) survived a green build. A test that
+ * only proves the front door opens cannot see anything behind it.
+ */
 test.describe('ECM Activity Hub Portal', () => {
+  // The portal loads Tailwind and Lucide from a CDN. See blockExternal().
+  test.beforeEach(async ({ page }) => { await blockExternal(page); });
+
+  const boot = async page => {
+    await page.goto('/ECM_ActivityHub_Portal/index.html', { waitUntil: 'domcontentloaded' });
+    // main.js awaits initBootstrap() before the first full render; #app carrying a <main>
+    // is the observable signal that the module graph resolved and the first paint landed.
+    await expect.poll(() => page.evaluate(() => !!document.querySelector('#app main')), {
+      timeout: 15_000,
+      message: 'portal never rendered — the module graph likely failed to resolve',
+    }).toBe(true);
+  };
+
   test('loads and mounts without same-origin failures', async ({ page }) => {
     const w = watch(page);
-    const response = await page.goto('/ECM_ActivityHub_Portal/index.html', { waitUntil: 'networkidle' });
+    const response = await page.goto('/ECM_ActivityHub_Portal/index.html', { waitUntil: 'domcontentloaded' });
     expect(response?.status()).toBe(200);
+    await expect.poll(() => page.evaluate(() => !!document.querySelector('#app main')), { timeout: 15_000 }).toBe(true);
     expect(w.badResponses, 'same-origin 4xx/5xx').toEqual([]);
     expect(w.pageErrors, 'uncaught page errors').toEqual([]);
+  });
+
+  test('every declared route renders a view, not the not-found fallback', async ({ page }) => {
+    const w = watch(page);
+    await boot(page);
+
+    const routes = await page.evaluate(async () => {
+      const m = await import('./js/core/router.js');
+      return m.ROUTES;
+    });
+    expect(routes.length).toBeGreaterThan(0);
+
+    // The default Officer identity cannot open these; they are asserted separately below.
+    const restricted = await page.evaluate(async () => {
+      const m = await import('./js/core/router.js');
+      return Object.keys(m.ROUTE_ROLES);
+    });
+
+    const notFound = [];
+    for (const route of routes) {
+      if (restricted.includes(route)) continue;
+      await page.evaluate(r => { location.hash = '#' + r; }, route);
+      await expect.poll(() => page.evaluate(() => !!document.querySelector('#app main')), { timeout: 8_000 }).toBe(true);
+      const text = await page.evaluate(() => document.querySelector('#app main')?.textContent || '');
+      if (/Page not found/i.test(text)) notFound.push(route);
+    }
+    expect(notFound, 'routes falling through to the not-found view').toEqual([]);
+    expect(w.pageErrors, 'uncaught page errors while routing').toEqual([]);
+  });
+
+  /**
+   * AUDIT F-006. canOpen() used to `return true` before consulting ROUTE_ROLES whenever auth
+   * was inert — which is the shipped default — so /admin, /audit and /directory opened for
+   * anyone. The bug was invisible: the guard existed, was imported, and was called.
+   * These assert the predicate itself in both postures, because a guard that is only correct
+   * in a posture nobody runs is not a guard.
+   */
+  test('canOpen() enforces ROUTE_ROLES for the default identity', async ({ page }) => {
+    await boot(page);
+    const result = await page.evaluate(async () => {
+      const { canOpen, ROUTE_ROLES } = await import('./js/core/router.js');
+      const { Store } = await import('./js/core/store.js');
+      return {
+        role: Store.auth.user.role,
+        unrestricted: canOpen('/dashboard'),
+        restricted: Object.keys(ROUTE_ROLES).map(r => [r, canOpen(r)]),
+      };
+    });
+    expect(result.role, 'default demo identity').toBe('Officer');
+    expect(result.unrestricted, '/dashboard is unrestricted').toBe(true);
+    for (const [route, allowed] of result.restricted) {
+      expect(allowed, `${route} must be refused for Officer`).toBe(false);
+    }
+  });
+
+  test('canOpen() admits a role that ROUTE_ROLES names', async ({ page }) => {
+    await boot(page);
+    const allowed = await page.evaluate(async () => {
+      const { canOpen, ROUTE_ROLES } = await import('./js/core/router.js');
+      const { Store } = await import('./js/core/store.js');
+      const out = {};
+      for (const [route, roles] of Object.entries(ROUTE_ROLES)) {
+        Store.auth.user.role = roles[0];          // a role the table explicitly permits
+        out[route] = canOpen(route);
+      }
+      Store.auth.user.role = 'Officer';
+      return out;
+    });
+    for (const [route, ok] of Object.entries(allowed)) {
+      expect(ok, `${route} must open for a permitted role`).toBe(true);
+    }
+  });
+
+  test('a restricted route the identity cannot open renders the denial, not the view', async ({ page }) => {
+    await boot(page);
+    await page.evaluate(() => { location.hash = '#/admin'; });
+    await expect.poll(() => page.evaluate(() => !!document.querySelector('#app main')), { timeout: 8_000 }).toBe(true);
+    const shown = await page.evaluate(() => ({
+      route: window.location.hash,
+      text: document.querySelector('#app main')?.textContent || '',
+    }));
+    // startRouter() sets /denied rather than leaving a blank pane.
+    expect(shown.text, '/admin must not render the admin view for an Officer').not.toMatch(/User Administration/i);
+  });
+
+  test('the page declares a Content-Security-Policy and a referrer policy', async ({ page }) => {
+    await page.goto('/ECM_ActivityHub_Portal/index.html', { waitUntil: 'domcontentloaded' });
+    const meta = await page.evaluate(() => ({
+      csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '',
+      ref: document.querySelector('meta[name="referrer"]')?.content || '',
+    }));
+    expect(meta.csp, 'CSP present').toContain("default-src 'self'");
+    expect(meta.csp, 'plugin content blocked').toContain("object-src 'none'");
+    // Third-party script origins must be named, not wildcarded — the portal loads a CDN.
+    expect(meta.csp, 'script origins are explicit').toMatch(/script-src[^;]*https:\/\//);
+    expect(meta.ref, 'referrer policy').toBe('strict-origin-when-cross-origin');
+  });
+
+  // A floating tag re-resolves on every load, so the bytes executing in the browser can
+  // change without a commit. Pinning is the control; this asserts it stays pinned.
+  test('third-party scripts are pinned to a version', async ({ page }) => {
+    await page.goto('/ECM_ActivityHub_Portal/index.html', { waitUntil: 'domcontentloaded' });
+    const floating = await page.evaluate(() =>
+      [...document.querySelectorAll('script[src]')]
+        .map(s => s.getAttribute('src'))
+        .filter(s => /^https?:\/\//.test(s) && /@latest|@next|\/latest\//.test(s))
+    );
+    expect(floating, 'third-party scripts pinned to a version').toEqual([]);
+  });
+});
+
+/**
+ * newack — the acknowledgement flow.
+ *
+ * AUDIT F-016. No test referenced this tree at all, yet `npm start` serves it: three pages
+ * reachable by anyone who can reach the runtime, carrying a live SAS signature until this
+ * sweep moved it out. Zero coverage on a served surface is the combination that lets a
+ * credential ship.
+ */
+test.describe('newack acknowledgement flow', () => {
+  const PAGES = ['index.html', 'ack.html', 'email.html'];
+
+  for (const page_ of PAGES) {
+    test(`${page_} loads without same-origin failures`, async ({ page }) => {
+      const w = watch(page);
+      const response = await page.goto(`/newack/${page_}`, { waitUntil: 'networkidle' });
+      expect(response?.status()).toBe(200);
+      expect(w.badResponses, 'same-origin 4xx/5xx').toEqual([]);
+      expect(w.pageErrors, 'uncaught page errors').toEqual([]);
+      expect(w.consoleErrors, 'console errors').toEqual([]);
+    });
+  }
+
+  test('every page carries a Content-Security-Policy and a referrer policy', async ({ page }) => {
+    for (const page_ of PAGES) {
+      await page.goto(`/newack/${page_}`, { waitUntil: 'domcontentloaded' });
+      const meta = await page.evaluate(() => ({
+        csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '',
+        ref: document.querySelector('meta[name="referrer"]')?.content || '',
+      }));
+      expect(meta.csp, `${page_} CSP`).toContain("default-src 'self'");
+      expect(meta.csp, `${page_} blocks plugin content`).toContain("object-src 'none'");
+      expect(meta.ref, `${page_} referrer policy`).toBe('strict-origin-when-cross-origin');
+    }
+  });
+
+  // The signature that was committed here is the reason this suite exists.
+  test('serves no Power Automate SAS signature to an anonymous visitor', async ({ page }) => {
+    const leaks = [];
+    page.on('response', async r => {
+      if (!r.url().includes('/newack/')) return;
+      const type = r.headers()['content-type'] || '';
+      if (!/javascript|html|json/.test(type)) return;
+      const body = await r.text().catch(() => '');
+      if (/sig=[A-Za-z0-9_-]{20,}/.test(body)) leaks.push(new URL(r.url()).pathname);
+    });
+    for (const page_ of PAGES) await page.goto(`/newack/${page_}`, { waitUntil: 'networkidle' });
+    expect(leaks, 'assets leaking a SAS signature').toEqual([]);
+  });
+
+  // Task ids and titles come from the API and are interpolated into innerHTML. Every one of
+  // those sinks is escaped through ackEsc(); this proves the helper is actually wired in.
+  test('renders API-supplied text as text, not as markup', async ({ page }) => {
+    await page.goto('/newack/index.html', { waitUntil: 'networkidle' });
+    const escaped = await page.evaluate(() => {
+      const f = window.ackEsc;
+      if (typeof f !== 'function') return null;
+      return f('<img src=x onerror=alert(1)>"\'&');
+    });
+    expect(escaped, 'ackEsc is exposed for the render path').not.toBeNull();
+    expect(escaped).not.toContain('<img');
+    expect(escaped).toContain('&lt;img');
+    expect(escaped).toContain('&quot;');
+    expect(escaped).toContain('&#39;');
+    expect(escaped).toContain('&amp;');
+  });
+
+  // config.js must hold no endpoint of its own — they come from a git-ignored config.local.js.
+  test('ships no endpoint in the committed config', async ({ page }) => {
+    await page.goto('/newack/index.html', { waitUntil: 'networkidle' });
+    const cfg = await page.evaluate(() => window.NITDA_CONFIG || null);
+    expect(cfg, 'runtime config object present').not.toBeNull();
+    for (const key of ['API_GET', 'API_CREATE', 'API_ACK']) {
+      expect(cfg[key], `${key} is empty in the committed default`).toBe('');
+    }
   });
 });
 

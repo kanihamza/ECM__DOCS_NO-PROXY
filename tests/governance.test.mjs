@@ -265,6 +265,73 @@ console.log("\n── Table semantics — th[scope]");
   check("no <th> is emitted without scope", offenders.length === 0, offenders.join(", "));
 }
 
+// ── RBAC coherence — the route model and the action model must agree
+//
+// AUDIT F-018. The platform has two authorization models that were written independently:
+//
+//   RoleRouteAccess / canAccess()      which ROUTES a role may open        (config/rbac.config.js)
+//   Roles[].permissions / authorize()  which CONTRACTS a role may invoke   (proxy/src/authorize.js)
+//
+// ActionOwnership is the join between them: each action names the route that owns it
+// (`owner`) and the backend contract it submits to (`backend`). So for every action, a role
+// that can OPEN the owning route should also be permitted to INVOKE the backend — otherwise
+// the UI offers a screen whose primary action refuses on submit.
+//
+// Every divergence found fails CLOSED — the server is the stricter side in all of them — so
+// these are UX defects, not holes. That is exactly why they went unnoticed, and exactly why
+// they need an assertion: nothing breaks loudly, and the next drift could land the other way
+// up, with the client offering something the server would then allow.
+//
+// NOTE ON F-018's FIGURE. The finding recorded "2 cases". Measured across every role and every
+// action, there are FIVE distinct role:route:contract divergences (14 role:route:action pairs).
+// The finding's two are among them. The figure is corrected here rather than in the audit,
+// which is pinned to its commit.
+//
+// Whether an `executive` should hold ROUTE_MANAGE, or a `userAdmin` should be able to invoke
+// DYNAMIC_ACTIONS, is an authorization decision, not a test fixture — so these are recorded,
+// not silently granted. The test does not fail on a listed divergence (a permanently red build
+// reporting a decision nobody has made teaches people to ignore it) but it DOES fail if the
+// list goes stale in either direction: a divergence that gets fixed must be delisted, and a
+// new one must be looked at rather than appearing quietly.
+console.log("\n── RBAC coherence — route access vs action permission");
+{
+  const { RoleRouteAccess, canAccess } = await import("../config/rbac.config.js");
+  const { ActionOwnership } = await import("../config/action-ownership.config.js");
+  const { authorize } = await import("../proxy/src/authorize.js");
+
+  // `backend` may carry an `.optional` suffix (the call degrades gracefully when offline).
+  // `backend:'none'` means the action never leaves the browser — there is no contract to
+  // agree with, so those are not comparable and are skipped rather than counted as drift.
+  const contractOf = spec => String(spec.backend || "").split(".")[0];
+
+  const KNOWN_DIVERGENCES = new Set([
+    "operator:dispatch:DISPATCH_OUTBOUND",     // can open /dispatch, cannot send one
+    "executive:archive:ARCHIVE_REFERENCE",     // can open /archive, cannot archive
+    "executive:approvals:DYNAMIC_ACTIONS",     // can open /approvals, cannot approve or reject
+    "executive:executive:DYNAMIC_ACTIONS",     // can open /executive, cannot minute or escalate
+    "userAdmin:user-admin:DYNAMIC_ACTIONS",    // can open /user-admin, cannot create or disable a user
+  ]);
+
+  const found = new Set();
+  for (const role of Object.keys(RoleRouteAccess)) {
+    for (const [, spec] of Object.entries(ActionOwnership)) {
+      const route = spec.owner;
+      const contract = contractOf(spec);
+      if (!route || !contract || contract === "none") continue;
+      if (!canAccess({ role, status: "active" }, route)) continue;   // cannot open it — nothing to agree about
+      try { authorize(role, contract); }
+      catch { found.add(`${role}:${route}:${contract}`); }
+    }
+  }
+
+  const unexpected = [...found].filter(k => !KNOWN_DIVERGENCES.has(k)).sort();
+  const resolved = [...KNOWN_DIVERGENCES].filter(k => !found.has(k)).sort();
+
+  check("no NEW route/action divergence", unexpected.length === 0, unexpected.join(", "));
+  check("the known-divergence list has not gone stale", resolved.length === 0,
+    resolved.length ? `${resolved.join(", ")} — now consistent; remove from KNOWN_DIVERGENCES` : "");
+}
+
 console.log(`\n${failures.length ? "❌" : "✅"} ${passed} passed, ${failures.length} failed`);
 if (failures.length) { failures.forEach(f => console.error(`   · ${f}`)); process.exit(1); }
 process.exit(0);

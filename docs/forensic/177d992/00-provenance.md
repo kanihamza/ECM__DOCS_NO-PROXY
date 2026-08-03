@@ -126,7 +126,7 @@ findings are the auditor's own prior work is not assurance, whatever caveats are
 $ rg -n 'sig=' newack/config.js
 4:  API_GET: "https://defaultca6a4b3f912349bcbcb927085ebbf1.a1.environment.api.powerplatform.com
 :443/powerautomate/automations/direct/workflows/02a3a70f3dec4dcd9a85a244a60c65b9/triggers/
-manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=DIStZ3aNpg87fB57xWi95xf6-10ON9xdKj8gtu6DXAU",
+manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=<REDACTED-43-CHAR-SAS-SIGNATURE>",
 ```
 
 **Not a fixture.** The repository's own placeholder convention is explicit and different:
@@ -167,12 +167,12 @@ an attempt to hide a new credential.
 
 ```
 $ git log --all -p -- newack/config.js | rg -o 'sig=[A-Za-z0-9_-]{20,}' | sort -u
-sig=DIStZ3aNpg87fB57xWi95xf6-10ON9xdKj8gtu6DXAU
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE>
 
 $ git log --all -p -- document-portal/js/data.js | rg -o 'sig=[A-Za-z0-9_-]{20,}' | sort -u
-sig=FUeporOryvRDWA7z561j4LsLY4ey3YjUsgUCIqhEzyU
-sig=Yef7pmj6yGBRszqaS9BT7gosu2gYlaheAfqhmSgAJuo
-sig=jVUOseIHw17BG3tMiZfBMCEVSN1a65vOSLtsKURgr98
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE-1>
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE-2>
+sig=<REDACTED-43-CHAR-SAS-SIGNATURE-3>
 ```
 
 Four distinct signatures across these two files. The three in `document-portal/js/data.js` are

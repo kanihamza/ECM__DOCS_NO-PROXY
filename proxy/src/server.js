@@ -7,7 +7,7 @@
 
 import http from 'node:http';
 import { loadConfig, assertUsable } from './config.js';
-import { createJwks } from './jwt.js';
+import { createJwks, verifyToken } from './jwt.js';
 import { handleRequest, createIdempotencyStore } from './handler.js';
 
 const cfg = assertUsable(loadConfig());
@@ -35,8 +35,35 @@ const readBody = req => new Promise((resolve, reject) => {
 });
 
 const server = http.createServer(async (req, res) => {
-  if (req.url === '/healthz') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+  /* AUDIT F-019. /healthz is unauthenticated — it has to be, a load balancer cannot present a
+     token — so it may only answer "this process is up". It previously also returned the count
+     of configured endpoints, the NAMES of the unconfigured ones, and the size of the
+     idempotency store. To an unauthenticated caller that is a free map of which capabilities
+     are wired and how much traffic the deployment has seen, and it changes as the deployment
+     changes. Liveness needs none of it.
+
+     The detail moves to /healthz/detail, which requires the same bearer token as every other
+     route. Operators keep the readiness view; anonymous callers get liveness only. */
+  const path = new URL(req.url, 'http://x').pathname;
+
+  if (path === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+
+  if (path === '/healthz/detail') {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers?.authorization || '');
+    try {
+      if (!m) throw new Error('missing_bearer');
+      await verifyToken(m[1], {
+        jwks, issuer: cfg.issuer, audience: cfg.audience, clockSkewSec: cfg.clockSkewSec,
+      });
+    } catch (e) {
+      audit({ event: 'proxy:health-detail-rejected', reason: e.reason || 'invalid_token', at: new Date().toISOString() });
+      res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({
       ok: true, configuredEndpoints: cfg.configuredEndpoints.length,
       unconfigured: cfg.unconfiguredEndpoints, idempotencyEntries: idempotency.size(),
@@ -49,7 +76,7 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ ok: false, error: String(e.message) }));
   }
   const out = await handleRequest(
-    { method: req.method, path: new URL(req.url, 'http://x').pathname, headers: req.headers, body },
+    { method: req.method, path, headers: req.headers, body },
     { config: cfg, jwks, idempotency, audit }
   );
   res.writeHead(out.status, out.headers);

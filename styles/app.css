@@ -292,7 +292,16 @@ dgo-shell{height:100vh;background:var(--dgo-color-surface-sunken,#f6f8f6);}
 :root{
   --dgo-shell-ministry-h: 26px;
   --dgo-shell-footer-h: 40px;
+  /* Config banner (F-013). 0 unless the shell rendered one — the grid subtracts it from
+     100dvh, so it must be zero when absent or the viewport comes up short by a banner.
+     shared/shell.js measures the rendered banner and writes the real px value onto the root
+     element (inline, so it wins over these declarations). The :has() rule below is only a
+     pre-paint default that stops the grid flashing at full height for one frame; it is
+     replaced by a measured value as soon as the shell lays out, and it does not have to be
+     accurate at every breakpoint because it never survives to be the value used. */
+  --dgo-shell-banner-h: 0px;
 }
+:root:has(.dgo-config-banner){ --dgo-shell-banner-h: 34px; }
 html,
 body,
 #app,
@@ -314,8 +323,8 @@ dgo-shell{
   flex:0 0 var(--dgo-shell-ministry-h);
 }
 .dgo-shell-grid{
-  block-size:calc(100dvh - var(--dgo-shell-ministry-h));
-  max-block-size:calc(100dvh - var(--dgo-shell-ministry-h));
+  block-size:calc(100dvh - var(--dgo-shell-ministry-h) - var(--dgo-shell-banner-h));
+  max-block-size:calc(100dvh - var(--dgo-shell-ministry-h) - var(--dgo-shell-banner-h));
   min-block-size:0;
   overflow:hidden !important;
   display:grid;
@@ -412,12 +421,14 @@ dgo-shell{
 .record-body{max-block-size:min(42vh,520px);overflow:auto !important;overscroll-behavior:contain;}
 @media (max-width:900px){
   .dgo-shell-grid{grid-template-columns:1fr;}
-  .dgo-sidebar{max-block-size:calc(100dvh - var(--dgo-shell-ministry-h));overflow:auto !important;}
+  .dgo-sidebar{max-block-size:calc(100dvh - var(--dgo-shell-ministry-h) - var(--dgo-shell-banner-h));overflow:auto !important;}
 }
 @media (max-height:640px){
   :root{--dgo-shell-ministry-h:0px;--dgo-shell-footer-h:32px;}
   .dgo-ministry-bar{display:none !important;}
-  .dgo-shell-grid{block-size:100dvh;max-block-size:100dvh;}
+  /* The banner survives a short viewport where the ministry bar does not: it reports a
+     condition that stops the app working, so it stays and the grid pays for it. */
+  .dgo-shell-grid{block-size:calc(100dvh - var(--dgo-shell-banner-h));max-block-size:calc(100dvh - var(--dgo-shell-banner-h));}
 }
 
 /* Mobile landscape horizontal containment + non-blocking offline data surface. */
@@ -596,6 +607,46 @@ dgo-shell,
   border-inline-start:4px solid var(--dgo-color-danger-strong-bg);
   background:var(--dgo-color-danger-subtle-bg);
   color:var(--dgo-color-danger-subtle-fg);
+}
+
+/* Unconfigured-runtime banner (F-013). Sits directly under the ministry bar, above the shell
+   grid; height is reserved by --dgo-shell-banner-h so it never steals from the grid's 100dvh.
+   Danger tokens, not a hand-picked colour: it inherits the theme and follows the light/dark
+   switch with everything else. Text wraps rather than truncating — the message is the point. */
+.dgo-config-banner{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--dgo-s-2,8px);
+  min-block-size:var(--dgo-shell-banner-h);
+  padding:6px 14px;
+  border-block-end:1px solid var(--dgo-color-danger-strong-bg);
+  border-inline-start:4px solid var(--dgo-color-danger-strong-bg);
+  background:var(--dgo-color-danger-subtle-bg);
+  color:var(--dgo-color-danger-subtle-fg);
+  font-size:12px;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.dgo-config-banner b{font-weight:800}
+.dgo-config-banner span{flex:1 1 320px;min-inline-size:0}
+.dgo-config-banner a{
+  color:inherit;
+  font-weight:800;
+  text-decoration:underline;
+  text-underline-offset:2px;
+  white-space:nowrap;
+}
+.dgo-config-banner a:focus-visible{
+  outline:2px solid var(--dgo-color-danger-strong-bg);
+  outline-offset:2px;
+  border-radius:4px;
+}
+/* Narrow: the message wraps to several lines rather than being squeezed onto one. The height
+   that results is measured, not declared — see --dgo-shell-banner-h above. */
+@media (max-width:640px){
+  .dgo-config-banner{padding:6px 12px}
+  .dgo-config-banner a{inline-size:100%;white-space:normal}
 }
 
 /* Runtime blocker closure: active-route content must fit without demo cards or hidden toolbar/detail. */
@@ -861,9 +912,16 @@ tr.row-link:focus-visible>td{background:var(--sunken)}
 
 /* 2.4 — dvh: the max-height:640px fallback block (line ~195) overrides the
    authoritative dvh block (lines ~399-403). Re-assert dvh here so the
-   non-dvh rule cannot leak through if the cascade order is ever reorganised. */
+   non-dvh rule cannot leak through if the cascade order is ever reorganised.
+   Subtracts the config banner (F-013) as well — this rule is the last one to touch
+   .dgo-shell-grid, so it is the one that decides, and omitting the banner here silently
+   undid the reservation made earlier in the file. */
 @media (max-height:640px){
-  .dgo-shell-grid{block-size:100dvh;max-block-size:100dvh;height:100dvh;}
+  .dgo-shell-grid{
+    block-size:calc(100dvh - var(--dgo-shell-banner-h));
+    max-block-size:calc(100dvh - var(--dgo-shell-banner-h));
+    height:calc(100dvh - var(--dgo-shell-banner-h));
+  }
 }
 
 /* 2.5 — Sidebar drawer top offset: when ministry bar is hidden (max-height:640px),
