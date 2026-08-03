@@ -48,6 +48,10 @@ const KID = 'verify-key-1';
 const jwk = { ...publicKey.export({ format: 'jwk' }), kid: KID, alg: 'RS256', use: 'sig' };
 
 const AUDIENCE = 'api://dgo-platform-verify';
+
+/* Stands in for a signature in the containment assertions below. Kept under 20 characters
+   so it does not match the secret ratchet's signature shape — see the note at its use. */
+const CANARY_SIG = 'not-a-real-sig';
 let ISSUER = '';   // set once the stub's port is known
 
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -186,7 +190,12 @@ async function main() {
       DGO_ISSUER: ISSUER,
       DGO_JWKS_URI: `http://127.0.0.1:${stubPort}/keys`,
       DGO_ROLE_MAP: JSON.stringify({ 'DGO.Operator': 'operator', 'DGO.Viewer': 'viewer' }),
-      DGO_ENDPOINT_SINGLE_ASSIGNMENT: `http://127.0.0.1:${stubPort}/flows/single-assignment?sig=VERIFY-SECRET-SIGNATURE`,
+      // The placeholder is deliberately SHORT. tests/check-secrets.mjs treats
+      // `sig=` + 20 or more URL-safe characters as a Power Automate signature and fails
+      // the build for any tracked file carrying one — correctly, since it cannot tell a
+      // convincing fake from the real thing. A test fixture must not trip the control that
+      // exists to catch real leaks.
+      DGO_ENDPOINT_SINGLE_ASSIGNMENT: `http://127.0.0.1:${stubPort}/flows/single-assignment?sig=${CANARY_SIG}`,
       DGO_ENDPOINT_INTAKE_SUBMISSION: `http://127.0.0.1:${stubPort}/flows/intake`,
       DGO_UPLOAD_SECRET: crypto.randomBytes(48).toString('base64'),
     },
@@ -215,7 +224,7 @@ async function main() {
     `${health.body.configuredEndpoints}`);
   check('/healthz reports what is still unconfigured', Array.isArray(health.body.unconfigured));
   check('/healthz never discloses a signed URL',
-    !health.text.includes('sig=') && !health.text.includes('VERIFY-SECRET-SIGNATURE'));
+    !health.text.includes('sig=') && !health.text.includes(CANARY_SIG));
 
   /* ── §2.1–2.5 on the authenticated path ── */
   group('Authenticated path');
@@ -362,7 +371,7 @@ async function main() {
     // the proxy emits — response body or audit log — may contain it.
     const logged = proxyLog.join('');
     check('no audit line contains the signed URL',
-      !logged.includes('VERIFY-SECRET-SIGNATURE'),
+      !logged.includes(CANARY_SIG),
       'a signature reached the log');
     check('the audit log is structured JSON per line',
       logged.split('\n').filter(Boolean).every(l => { try { JSON.parse(l); return true; } catch { return false; } }),

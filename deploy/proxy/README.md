@@ -71,13 +71,22 @@ repository; this proves they still resolve where they were put.
 | `verify.mjs` | Starts the emitted bundle as a child process and drives it over real HTTP — 58 assertions |
 | `Dockerfile` | `node:20-slim`, unprivileged, health-probed. Copied into the bundle by the build |
 | `.env.example` | Every variable, annotated with what fails and how when it is absent |
+| `leak-sweep.mjs` | Plants a canary signature in all 24 endpoints and hunts it on every observable surface — 15 assertions |
+| `endpoint-inventory.mjs` | Every Power Automate URL that exists anywhere, and whether the proxy has a slot for it |
+| `CUTOVER_READINESS.md` | What is concluded, what is open, and the signature-handling procedure |
 
 ## Build
 
 ```bash
-node deploy/proxy/build.mjs          # → deploy/proxy/dist/
-node deploy/proxy/verify.mjs         # builds, then starts it and asserts 58 properties
+node deploy/proxy/build.mjs              # → deploy/proxy/dist/
+node deploy/proxy/verify.mjs             # builds, starts it, asserts 58 properties
+node deploy/proxy/leak-sweep.mjs         # canary containment — 15 properties
+node deploy/proxy/endpoint-inventory.mjs # URL inventory and configuration checklist
 ```
+
+> **Before creating any replacement signature, read
+> [`CUTOVER_READINESS.md`](CUTOVER_READINESS.md).** Two items are open that would otherwise
+> force regenerating them a second time.
 
 Output:
 
