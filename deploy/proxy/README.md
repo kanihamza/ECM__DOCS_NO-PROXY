@@ -74,6 +74,7 @@ repository; this proves they still resolve where they were put.
 | `leak-sweep.mjs` | Plants a canary signature in all 24 endpoints and hunts it on every observable surface — 15 assertions |
 | `endpoint-inventory.mjs` | Every Power Automate URL that exists anywhere, and whether the proxy has a slot for it |
 | `CUTOVER_READINESS.md` | What is concluded, what is open, and the signature-handling procedure |
+| `harness/` | **The whole system running locally** — real IdP, real storage, control console, 81 assertions. No Azure, Entra, Docker or signatures. See [`harness/README.md`](harness/README.md) |
 
 ## Build
 
@@ -82,7 +83,15 @@ node deploy/proxy/build.mjs              # → deploy/proxy/dist/
 node deploy/proxy/verify.mjs             # builds, starts it, asserts 58 properties
 node deploy/proxy/leak-sweep.mjs         # canary containment — 15 properties
 node deploy/proxy/endpoint-inventory.mjs # URL inventory and configuration checklist
+node deploy/proxy/harness/harness.mjs    # the whole system, locally — console + services
+node deploy/proxy/harness/scenarios.mjs  # full coverage suite — 81 properties
 ```
+
+> **⚠️ The harness found a defect: `PUT /documents/scan` is unreachable through the bundled
+> host.** Channel C (registry scan intake) cannot be invoked in the deployable artifact —
+> `server.js` JSON-parses its body while the handler expects a Buffer. One-line fix, not
+> applied because `proxy/` is untouched. Full detail in
+> [`harness/README.md`](harness/README.md#-known-defect--channel-c-is-unreachable-in-the-deployable-bundle).
 
 > **Before creating any replacement signature, read
 > [`CUTOVER_READINESS.md`](CUTOVER_READINESS.md).** Two items are open that would otherwise
