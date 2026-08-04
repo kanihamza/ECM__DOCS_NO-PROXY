@@ -9,25 +9,39 @@
 //      reference, and two clerks logging in the same millisecond collide outright. A
 //      registry reference that repeats is not a reference.
 //
-//   2. IT IS A DIFFERENT SHAPE FROM THE SERVER'S. proxy/src/intake.js mints
-//      `NITDA-YYYY-NNNNNN`. After step 7 the registry holds both shapes depending on which
-//      channel a record arrived through — `NITDA-2026-000318` from the portal and the
-//      counter, `NITDA-483920` from manual logging. One registry, two key formats.
+//   2. IT IS A DIFFERENT SHAPE FROM THE SERVER'S. proxy/src/intake.js issues a year and a
+//      sequence. After step 7 the registry held both shapes depending on which channel a
+//      record arrived through — `NITDA-2026-217` from the portal and the counter,
+//      `NITDA-483920` from manual logging. One registry, two key formats.
 //
 // PROVISIONAL VERSUS ISSUED
 // A reference minted here is derived from the records this browser can see, which is not
 // the whole registry. It is therefore PROVISIONAL, and records carrying one are flagged so
-// a later reconciliation can find them. A reference minted by the proxy is ISSUED: the
-// server holds the sequence and no client can collide with it.
+// a later reconciliation can find them. A reference minted by the intake flow is ISSUED:
+// the server holds the sequence and no client can collide with it.
 //
-// The durable answer is that every creation path goes through the proxy, as scan intake
-// already does. Until then this makes local minting correct within its own scope and
-// honest about where that scope ends, rather than quietly wrong everywhere.
+// The durable answer is that every creation path goes through the proxy, which holds the
+// sequence in a Durable Object, as scan intake already does. Until then this makes local minting correct within
+// its own scope and honest about where that scope ends, rather than quietly wrong
+// everywhere.
 
-/** The one format. Matches proxy/src/intake.js createReferenceMinter. */
+/* THE FORMAT CONFORMS TO THE REGISTER, NOT THE OTHER WAY ROUND (decision D1).
+   The live registry issues `NITDA-2026-217` — unpadded. This module minted
+   `NITDA-2026-000217`, so the platform and the register disagreed about the identifier
+   itself, and every reference already in a citizen's hands was the "wrong" shape in its own
+   system. The register is the authority; the padding was ours to drop.
+
+   proxy/src/intake.js was changed to match in the same decision — one format, both sides,
+   which is the whole of F-031's second half.
+
+   The pattern still ACCEPTS a padded sequence, because references minted before this
+   change exist and must keep resolving. It only stops PRODUCING them — `sequenceOf`
+   parses '000217' and '217' to the same 217, so the two forms compare equal by sequence
+   and neither can collide with the other. */
 export const REFERENCE_PREFIX = 'NITDA';
-export const REFERENCE_PATTERN = /^([A-Z]+)-(\d{4})-(\d{6})$/;
-export const SEQUENCE_WIDTH = 6;
+export const REFERENCE_PATTERN = /^([A-Z]+)-(\d{4})-(\d{1,6})$/;
+/** Retained for the legacy form: what the platform used to emit, and still reads. */
+export const LEGACY_SEQUENCE_WIDTH = 6;
 
 /** Does this string have the registry's reference shape? */
 export function isReference(value, { prefix = REFERENCE_PREFIX } = {}) {
@@ -93,5 +107,5 @@ export function mintReference(records = [], { prefix = REFERENCE_PREFIX, now = (
 }
 
 function format(prefix, year, seq) {
-  return `${prefix}-${year}-${String(seq).padStart(SEQUENCE_WIDTH, '0')}`;
+  return `${prefix}-${year}-${seq}`;
 }

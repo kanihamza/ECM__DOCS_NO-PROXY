@@ -1,7 +1,7 @@
 import { PUBLIC_DOCUMENT_KINDS } from '../../config/correspondence-categories.config.js';
 import { normaliseFilename } from '../../config/filename-policy.config.js';
 import { VerificationError } from './verification.js';
-import { createMemoryReferenceStore, SEQUENCE_WIDTH } from './reference-store.js';
+import { createMemoryReferenceStore } from './reference-store.js';
 
 // Anonymous correspondence intake — TARGET_ARCHITECTURE.md §3.5, §3.6.
 //
@@ -133,8 +133,9 @@ export function createReferenceMinter({
     kind: backing.kind,
     async mint() {
       const year = clock().getUTCFullYear();
-      const n = String(await backing.next(year)).padStart(SEQUENCE_WIDTH, '0');
-      return `${prefix}-${year}-${n}`;
+      /* Unpadded, per D1 — the same shape core/reference-minter.js produces and the same
+         shape the register itself issues. */
+      return `${prefix}-${year}-${await backing.next(year)}`;
     },
     peek: () => (backing.peek ? backing.peek(clock().getUTCFullYear()) : null),
   };

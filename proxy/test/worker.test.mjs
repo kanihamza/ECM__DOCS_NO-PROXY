@@ -107,7 +107,7 @@ await t('a valid submission is accepted and given a server-minted reference', as
   });
   const body = await res.json();
   assert.ok(res.status === 201 || res.status === 202, `got ${res.status}: ${JSON.stringify(body)}`);
-  assert.match(body.referenceId, /^NITDA-\d{4}-\d{6}$/,
+  assert.match(body.referenceId, /^NITDA-\d{4}-[1-9]\d{0,5}$/,
     'the reference must be minted by the proxy, never accepted from the caller');
 });
 

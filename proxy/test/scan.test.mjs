@@ -239,7 +239,7 @@ await t('a path separator in the filename is stripped to a basename', async () =
 
 await t('the reference is minted server-side when the client does not supply one', async () => {
   const out = await put(sign());
-  assert.match(out.body.referenceId, /^NITDA-\d{4}-\d{6}$/);
+  assert.match(out.body.referenceId, /^NITDA-\d{4}-[1-9]\d{0,5}$/);
 });
 
 await t('the reference reaches the library as a header, with the digest', async () => {

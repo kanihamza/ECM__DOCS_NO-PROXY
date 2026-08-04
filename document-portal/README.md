@@ -56,6 +56,14 @@ credential. Two routes:
 window.PF_CONFIG = { proxyBaseUrl: "https://dgo-proxy.nitda.gov.ng" };
 ```
 
+**Reference format.** Every reference `POST /intake/submission` issues must have the registry
+shape `NITDA-YYYY-<sequence>` — the agency prefix, the four-digit year, and a sequence the
+proxy holds in a Durable Object and never restarts within a year. The sequence is **not
+zero-padded**: the live register issues `NITDA-2026-217`, not `NITDA-2026-000217` (decision
+D1). The workspace mints provisional references in the same shape
+(`core/reference-minter.js`); a minter that issues any other shape leaves the registry
+holding two key formats at once, which is the defect F-031 closed.
+
 Leaving `proxyBaseUrl` empty puts the portal in **demo mode**: everything stays local and
 nothing is transmitted. That is the safe failure for a public channel — it degrades to
 visibly doing nothing rather than quietly reaching an unintended host.

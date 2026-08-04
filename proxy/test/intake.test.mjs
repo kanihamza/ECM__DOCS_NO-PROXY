@@ -136,7 +136,7 @@ await t('a client-supplied referenceId never survives', async () => {
   const res = await handleRequest(post('/intake/submission', { ...VALID, referenceId: 'NITDA-1999-000001' }), deps());
   assert.equal(res.status, 202);
   assert.notEqual(res.body.referenceId, 'NITDA-1999-000001');
-  assert.match(res.body.referenceId, /^NITDA-\d{4}-\d{6}$/);
+  assert.match(res.body.referenceId, /^NITDA-\d{4}-[1-9]\d{0,5}$/);
 });
 
 await t('references are minted sequentially and do not repeat', async () => {

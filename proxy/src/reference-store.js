@@ -26,8 +26,17 @@
 // object serves the whole registry sequence, which sounds like a bottleneck and is not:
 // correspondence intake is measured in documents per hour.
 
-/** The `${prefix}-${year}-${sequence}` shape, shared with core/reference-minter.js. */
-export const SEQUENCE_WIDTH = 6;
+/* THE FORMAT CONFORMS TO THE REGISTER, NOT THE OTHER WAY ROUND (decision D1).
+   The live register issues `NITDA-2026-217` — unpadded. Both minters used to zero-pad to
+   six digits, so the platform and the register disagreed about the identifier itself and
+   every reference already in a citizen's hands was the "wrong" shape in its own system.
+   The register is the authority; the padding was ours to drop.
+
+   Retained because references minted before this change exist and must keep resolving:
+   core/reference-minter.js parses '000217' and '217' to the same 217, so the two forms
+   compare equal by sequence and neither can collide with the other. Nothing PRODUCES the
+   padded form any more — on either side of the boundary, which is the point. */
+export const LEGACY_SEQUENCE_WIDTH = 6;
 
 /**
  * In-memory sequence. Correct for ONE process and for nothing else.
@@ -103,7 +112,7 @@ export class ReferenceCounter {
     }
 
     /* Keyed by year: the sequence restarts each January, which is how a paper registry
-       numbers a file and what the NITDA-YYYY-NNNNNN format already implies. Keying on a
+       numbers a file and what the NITDA-YYYY-<sequence> format already implies. Keying on a
        single global counter instead would make the year in the reference decorative. */
     const key = `seq:${year}`;
     let sequence;

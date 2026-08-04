@@ -4,7 +4,7 @@
  *
  * THE DEFECT
  * The minter kept its counter in a module variable. Two processes both issued
- * NITDA-YYYY-000001, so two citizens could hold a receipt for one reference and the register
+ * NITDA-YYYY-1, so two citizens could hold a receipt for one reference and the register
  * would contain it twice. On a Worker that needs a cold start, which happens routinely.
  *
  * The first test in this file is that defect, written as an assertion, so it cannot come back
@@ -21,7 +21,7 @@
 
 import assert from 'node:assert/strict';
 import {
-  createMemoryReferenceStore, createDurableReferenceStore, ReferenceCounter, SEQUENCE_WIDTH,
+  createMemoryReferenceStore, createDurableReferenceStore, ReferenceCounter, LEGACY_SEQUENCE_WIDTH,
 } from '../src/reference-store.js';
 import { createReferenceMinter } from '../src/intake.js';
 
@@ -93,8 +93,8 @@ await t('two minters sharing ONE durable store do NOT collide', async () => {
   const first = await a.mint();
   const second = await b.mint();
   assert.notEqual(first, second, 'a second isolate must not re-issue the first reference');
-  assert.equal(first, 'NITDA-2026-000001');
-  assert.equal(second, 'NITDA-2026-000002');
+  assert.equal(first, 'NITDA-2026-1');
+  assert.equal(second, 'NITDA-2026-2');
   assert.equal(a.durable, true);
 });
 
@@ -119,8 +119,11 @@ section('The reference keeps its shape');
 await t('the format is unchanged by where the sequence lives', async () => {
   const ns = fakeDurableObjectNamespace();
   const m = createReferenceMinter({ clock: at(2026), store: createDurableReferenceStore(ns) });
-  assert.match(await m.mint(), /^NITDA-2026-\d{6}$/);
-  assert.equal(SEQUENCE_WIDTH, 6);
+  /* Unpadded, per D1 — the register issues `NITDA-2026-217` and the proxy conforms to the
+     register rather than the other way round. Moving the sequence into a Durable Object
+     changed where the number comes from, not what it looks like. */
+  assert.match(await m.mint(), /^NITDA-2026-[1-9]\d{0,5}$/);
+  assert.equal(LEGACY_SEQUENCE_WIDTH, 6, 'the old width is still READ, just never produced');
 });
 
 await t('a custom prefix is honoured', async () => {
@@ -135,13 +138,13 @@ await t('the sequence restarts each year, which is what the year in the referenc
   const y26 = createReferenceMinter({ clock: at(2026), store });
   const y27 = createReferenceMinter({ clock: at(2027), store });
   await y26.mint(); await y26.mint();
-  assert.equal(await y27.mint(), 'NITDA-2027-000001', '2027 must not continue 2026 numbering');
-  assert.equal(await y26.mint(), 'NITDA-2026-000003', 'and 2026 must carry on where it left off');
+  assert.equal(await y27.mint(), 'NITDA-2027-1', '2027 must not continue 2026 numbering');
+  assert.equal(await y26.mint(), 'NITDA-2026-3', 'and 2026 must carry on where it left off');
 });
 
 await t('`seed` still means the FIRST number issued, as it always did', async () => {
   const m = createReferenceMinter({ seed: 318, clock: at(2026) });
-  assert.equal(await m.mint(), 'NITDA-2026-000318');
+  assert.equal(await m.mint(), 'NITDA-2026-318');
   assert.equal(m.peek(), 319);
 });
 

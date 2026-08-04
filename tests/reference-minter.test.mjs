@@ -4,18 +4,24 @@
  *
  * The defect being guarded: `NITDA-${Date.now().toString().slice(-6)}` in
  * modules/correspondence.js. The last six digits of a millisecond timestamp cycle every
- * ~16.7 minutes, so it collides; and it is a different shape from the reference the proxy
- * issues, so the registry held two key formats at once.
+ * ~16.7 minutes, so it collides; and it is a different shape from the reference the
+ * registry issues, so the registry held two key formats at once.
  *
  * Run: node tests/reference-minter.test.mjs
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import {
   mintReference, highestSequence, sequenceOf, isReference,
-  REFERENCE_PATTERN, REFERENCE_PREFIX,
+  REFERENCE_PATTERN, REFERENCE_PREFIX, LEGACY_SEQUENCE_WIDTH,
 } from '../core/reference-minter.js';
 import { createReferenceMinter } from '../proxy/src/intake.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = p => readFileSync(path.join(ROOT, p), 'utf8');
 
 let passed = 0, failed = 0;
 /* Async-aware. A sync helper silently PASSES an async test whose assertion rejects — the
@@ -36,18 +42,40 @@ section('One format, shared with the server');
 await t('a minted reference has the registry shape', () => {
   const { reference } = mintReference([], { now: at(2026) });
   assert.match(reference, REFERENCE_PATTERN);
-  assert.equal(reference, 'NITDA-2026-000001');
+  assert.equal(reference, 'NITDA-2026-1');
 });
 
-await t('it is the SAME shape the proxy issues', async () => {
+await t('it is the SAME shape the registry issues', async () => {
   // The whole point of F-031's second half. If these diverge the registry holds two key
   // formats again, and this is the assertion that catches it.
-  // The proxy minter became async when its sequence moved to a durable store — the format
-  // is what this compares, and that is unchanged by where the number comes from.
+  //
+  // The server-side minter is a Power Automate flow now, so it cannot be imported and
+  // compared directly. What CAN be pinned inside this repository is the format itself and
+  // the contract the flow author reads — so both are asserted, and a change to either
+  // without the other fails here.
+  assert.equal(REFERENCE_PREFIX, 'NITDA');
+  assert.equal(LEGACY_SEQUENCE_WIDTH, 6);
+  assert.equal(mintReference([], { now: at(2026) }).reference, 'NITDA-2026-1');
+
+  /* This variant ships the server-side minter, so the two can be compared directly rather
+     than through a document. D1 applies to BOTH: proxy/src/intake.js dropped its padding in
+     the same decision, because the register issues `NITDA-2026-217` regardless of which
+     component is talking to it. Two variants minting different shapes would be F-031's
+     second half all over again, one branch removed. */
   const server = await createReferenceMinter({ seed: 1, clock: at(2026) }).mint();
   const client = mintReference([], { now: at(2026) }).reference;
   assert.match(server, REFERENCE_PATTERN);
   assert.equal(server, client, 'server and client minters must produce identical shapes');
+  assert.doesNotMatch(server, /-0\d+$/, 'the proxy must not zero-pad either');
+
+  const contract = read('document-portal/README.md');
+  const stated = (contract.match(/`(NITDA-YYYY-(?:<sequence>|N+))`/) || [, ''])[1];
+  assert.ok(stated, 'the intake contract must state the reference format the flow must mint');
+  const sample = stated.replace('YYYY', '2026').replace(/(?:<sequence>|N+)$/, '1');
+  assert.match(sample, REFERENCE_PATTERN,
+    `the documented format ${stated} does not match the one this module implements`);
+  assert.doesNotMatch(stated, /N{2,}/,
+    'the contract must not specify a fixed-width padded sequence; the register does not pad');
 });
 
 await t('the retired shape is not produced', () => {
@@ -56,7 +84,7 @@ await t('the retired shape is not produced', () => {
 });
 
 await t('the year comes from the clock', () => {
-  assert.equal(mintReference([], { now: at(2031) }).reference, 'NITDA-2031-000001');
+  assert.equal(mintReference([], { now: at(2031) }).reference, 'NITDA-2031-1');
 });
 
 /* ── it does not collide ───────────────────────────────────────────────────── */
@@ -89,21 +117,21 @@ await t('minting many times inside one millisecond does not repeat', () => {
 
 await t('it advances past a reference that is already present', () => {
   const records = [{ id: 'NITDA-2026-000004', referenceId: 'NITDA-2026-000004' }];
-  assert.equal(mintReference(records, { now: at(2026) }).reference, 'NITDA-2026-000005');
+  assert.equal(mintReference(records, { now: at(2026) }).reference, 'NITDA-2026-5');
 });
 
 await t('it reads the id field as well as referenceId', () => {
   // A record carrying the reference in only one field would otherwise let the other mint
   // a duplicate.
   assert.equal(mintReference([{ id: 'NITDA-2026-000009' }], { now: at(2026) }).reference,
-    'NITDA-2026-000010');
+    'NITDA-2026-10');
   assert.equal(mintReference([{ referenceId: 'NITDA-2026-000009' }], { now: at(2026) }).reference,
-    'NITDA-2026-000010');
+    'NITDA-2026-10');
 });
 
 await t('a gap in the sequence is not reused', () => {
   const records = [{ referenceId: 'NITDA-2026-000001' }, { referenceId: 'NITDA-2026-000007' }];
-  assert.equal(mintReference(records, { now: at(2026) }).reference, 'NITDA-2026-000008');
+  assert.equal(mintReference(records, { now: at(2026) }).reference, 'NITDA-2026-8');
 });
 
 /* ── year boundaries and foreign values ────────────────────────────────────── */
@@ -111,7 +139,7 @@ section('Years and foreign values');
 
 await t('last year\'s sequence does not carry into this one', () => {
   const records = [{ referenceId: 'NITDA-2025-000900' }];
-  assert.equal(mintReference(records, { now: at(2026) }).reference, 'NITDA-2026-000001');
+  assert.equal(mintReference(records, { now: at(2026) }).reference, 'NITDA-2026-1');
 });
 
 await t('a reference from another year is still recognised as a reference', () => {
@@ -128,7 +156,7 @@ await t('non-reference identifiers are ignored rather than parsed', () => {
     null, undefined,
   ];
   assert.equal(highestSequence(junk, { year: 2026 }), 0);
-  assert.equal(mintReference(junk, { now: at(2026) }).reference, 'NITDA-2026-000001');
+  assert.equal(mintReference(junk, { now: at(2026) }).reference, 'NITDA-2026-1');
 });
 
 await t('a foreign prefix does not raise our sequence', () => {
