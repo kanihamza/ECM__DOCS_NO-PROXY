@@ -71,10 +71,15 @@ test.describe('manual correspondence logging', () => {
 
     const recs = await logged(page);
     expect(recs.length).toBe(1);
-    expect(recs[0].referenceId, 'NITDA-YYYY-NNNNNN, as the proxy issues')
-      .toMatch(/^NITDA-\d{4}-\d{6}$/);
+    // Unpadded, per D1, which applies to BOTH minters — proxy/src/intake.js dropped its
+    // padding in the same decision. This test used to demand six padded digits, which is
+    // what the platform emitted before the register was consulted, not what it issues.
+    expect(recs[0].referenceId, 'NITDA-YYYY-<sequence>, as the proxy issues')
+      .toMatch(/^NITDA-\d{4}-\d{1,6}$/);
     expect(recs[0].referenceId, 'the retired six-digit timestamp form must not return')
       .not.toMatch(/^NITDA-\d{6}$/);
+    expect(recs[0].referenceId, 'the register does not zero-pad; the platform must not either')
+      .not.toMatch(/^NITDA-\d{4}-0\d+$/);
     expect(recs[0].id).toBe(recs[0].referenceId);
   });
 
@@ -83,10 +88,12 @@ test.describe('manual correspondence logging', () => {
     await logOne(page, 'Counter test format');
     const [rec] = await logged(page);
 
-    // Same regex the proxy's own suite asserts against. If the two shapes drift apart the
-    // registry goes back to holding two key formats, which is half of F-031.
+    // The same shape document-portal/README.md requires of the proxy. If the two drift
+    // apart the registry goes back to holding two key formats, which is half of F-031.
+    // The authority is the live register, which issues `NITDA-2026-217` — see the flow
+    // definition in docs/reference/foundational/flows/.
     const year = new Date().getFullYear();
-    expect(rec.referenceId).toMatch(new RegExp(`^NITDA-${year}-\\d{6}$`));
+    expect(rec.referenceId).toMatch(new RegExp(`^NITDA-${year}-[1-9]\\d{0,5}$`));
   });
 
   test('logging several in quick succession does not repeat a reference', async ({ page }) => {
