@@ -39,6 +39,8 @@
     "test:register": "node tests/executive-register.test.mjs",
     "test:normalizer": "node tests/source-normalizer.test.mjs",
     "test:flags": "node tests/document-flags.test.mjs",
+    "visual": "node scripts/visual-docs-data.mjs --write",
+    "test:visual": "node tests/visual-docs.test.mjs",
     "architecture": "node scripts/architecture-data.mjs --write",
     "test:architecture": "node tests/architecture.test.mjs",
     "visual": "node scripts/visual-docs-data.mjs --write",

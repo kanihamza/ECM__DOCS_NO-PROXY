@@ -211,7 +211,29 @@ const PROXY_ROLE = {
   'config.js': 'Environment-sourced configuration; refuses to start rather than boot unenforcing',
 };
 
+/* THE TOPOLOGY IS DETECTED, NOT ASSUMED.
+   Two platform variants are maintained deliberately: one that fronts the flows with an
+   enforcing proxy, one that calls them directly. This generator has to serve both, because
+   an atlas that only builds on one branch is an atlas that goes stale on the other — which
+   is the exact failure the whole generated-documentation approach exists to prevent.
+
+   Detection is by the presence of `proxy/src`, not by a flag someone has to remember to
+   set. A flag can disagree with the tree; a directory cannot. */
+const HAS_PROXY = exists('proxy/src');
+
 function backend() {
+  if (!HAS_PROXY) {
+    /* No proxy in this variant, so there is no backend inventory to draw — and saying so
+       explicitly is the point. Returning an empty object would render as "0 proxy modules",
+       which reads as a proxy that lost its files rather than a platform that has none. */
+    return {
+      present: false,
+      modules: [], tests: [], totalLines: 0, worker: null,
+      note: 'This variant calls the Power Automate flows directly. There is no proxy tier: '
+          + 'each flow enforces its own contract, and the enforcement boundary sits at the '
+          + 'flow endpoint rather than in a component this repository ships.',
+    };
+  }
   const dir = 'proxy/src';
   const modules = fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.js')).sort().map(name => {
     const rel = `${dir}/${name}`;
@@ -236,6 +258,8 @@ function backend() {
     .map(m => ({ key: m[1], note: m[2].trim() }));
 
   return {
+    present: true,
+    note: '',
     modules,
     tests,
     totalLines: modules.reduce((n, m) => n + m.lines, 0),
@@ -377,7 +401,9 @@ function quality() {
     ciJobs: jobs,
     ciSteps: steps,
     testFiles,
-    proxyTests: fs.readdirSync(path.join(ROOT, 'proxy/test')).filter(f => f.endsWith('.mjs')).sort(),
+    proxyTests: HAS_PROXY
+      ? fs.readdirSync(path.join(ROOT, 'proxy/test')).filter(f => f.endsWith('.mjs')).sort()
+      : [],
     playwrightSpecs: fs.readdirSync(path.join(ROOT, 'tests')).filter(f => f.endsWith('.spec.js')).sort(),
   };
 }
@@ -414,31 +440,43 @@ function security() {
    Four channels, one record. The states come from the code, not from a whiteboard. */
 const channels = [
   { id: 'A', label: 'Public portal', origin: 'External submitter, no account',
-    entry: 'document-portal/submit.html', path: 'proxy /intake/submission', channelValue: 'Portal',
+    entry: 'document-portal/submit.html',
+    path: HAS_PROXY ? 'proxy /intake/submission' : 'INTAKE_SUBMISSION flow (direct)',
+    channelValue: 'Portal',
     auth: 'Anonymous — rate limited, size capped, create only', status: 'built, awaiting deployment' },
   { id: 'B', label: 'Email', origin: 'Monitored mailbox',
     entry: 'FETCH_ALL', path: 'core/data-loader.js → state.emails', channelValue: 'Email',
     auth: 'Server-side flow', status: 'implemented' },
   { id: 'C', label: 'Scan / physical counter', origin: 'Registry counter clerk',
-    entry: 'modules/scan-intake.js', path: 'proxy /documents/scan', channelValue: 'Document',
+    entry: 'modules/scan-intake.js',
+    path: HAS_PROXY ? 'proxy /documents/scan' : 'SCAN_INTAKE flow (direct)',
+    channelValue: 'Document',
     auth: 'Authenticated staff', status: 'built, awaiting deployment' },
   { id: 'D', label: 'Internal origination', origin: 'NITDA staff',
     entry: 'modules/correspondence.js', path: 'in-platform create', channelValue: 'Registry',
     auth: 'Authenticated staff', status: 'implemented' },
 ];
 
+/* The zones follow the topology. Removing the proxy does not merely delete a box — it
+   moves the enforcement boundary from a component this repository ships to the flow
+   endpoint itself, and the rule attached to the systems-of-record zone changes with it.
+   Emitting four zones on a three-zone tree is how a diagram starts lying, so the shape is
+   derived rather than listed. */
 const zones = [
   { id: 'public', label: 'Public', tone: 'public',
     rule: 'Holds no credential. Anonymous by design — a citizen writing to NITDA has no account.',
     components: [{ name: 'document-portal/', detail: `${countFilesIn('document-portal')} files · 5 pages · PWA` }] },
-  { id: 'enforcement', label: 'Enforcement', tone: 'enforce',
+  ...(HAS_PROXY ? [{ id: 'enforcement', label: 'Enforcement', tone: 'enforce',
     rule: 'The only component that holds a credential for a system of record, and the only path onward.',
-    components: [{ name: 'proxy/', detail: 'Worker or node:http host' }] },
+    components: [{ name: 'proxy/', detail: 'Worker or node:http host' }] }] : []),
   { id: 'internal', label: 'Internal', tone: 'internal',
     rule: 'NITDA staff. Entra ID mandatory once activated; provisioned and inert today.',
     components: [{ name: 'DGO R11.6 runtime', detail: `${Routes.length} routes · system of record` }] },
   { id: 'record', label: 'Systems of record', tone: 'record',
-    rule: 'Reachable from the enforcement zone only. Private endpoint / IP restricted.',
+    rule: HAS_PROXY
+      ? 'Reachable from the enforcement zone only. Private endpoint / IP restricted.'
+      : 'The enforcement boundary sits here, at the flow endpoint. Each flow authenticates '
+        + 'and authorises its own caller; no shipped component stands in front of it.',
     components: [{ name: 'SharePoint', detail: 'lists + document library' },
                  { name: 'Power Automate', detail: 'workflows · cutover scope' }] },
 ];
@@ -527,7 +565,16 @@ const data = {
     defaultRoutingCategory: categories.DEFAULT_ROUTING_CATEGORY || '',
     referencePattern: String(refMinter.REFERENCE_PATTERN),
     referencePrefix: refMinter.REFERENCE_PREFIX,
-    sequenceWidth: refMinter.SEQUENCE_WIDTH,
+    /* D1 removed the fixed width: the register issues `NITDA-2026-217`, unpadded, and the
+       platform conforms to the register rather than the other way round. The old export was
+       renamed to LEGACY_SEQUENCE_WIDTH and this line went on reading the vanished name,
+       emitting `undefined` into the atlas — a fact silently lost rather than loudly broken,
+       which is the failure mode a derived dataset is supposed to make impossible. Both are
+       published now: the shape that is issued, and the width that is still READ. */
+    referenceFormat: `${refMinter.REFERENCE_PREFIX}-YYYY-<sequence>`,
+    referenceExample: `${refMinter.REFERENCE_PREFIX}-2026-217`,
+    referencePadded: false,
+    legacySequenceWidth: refMinter.LEGACY_SEQUENCE_WIDTH,
     filenamePolicy: {
       version: filenamePolicy.FilenamePolicy.version,
       effective: filenamePolicy.FilenamePolicy.effective,
@@ -560,7 +607,8 @@ if (process.argv.includes('--write')) {
   console.log(
     `platform-data.js — ${h.routes} routes · ${h.visibleWorkspaces} workspaces · ` +
     `${data.layers.files.core + data.layers.files.modules + data.layers.files.config + data.layers.files.shared} front-end files · ` +
-    `${data.backend.modules.length} proxy modules · ${data.dataModel.listCount} lists / ${data.dataModel.fieldCount} fields · ` +
+    `${data.backend.present ? `${data.backend.modules.length} proxy modules` : 'no proxy tier'} · ` +
+    `${data.dataModel.listCount} lists / ${data.dataModel.fieldCount} fields · ` +
     `layers ${data.layers.acyclic ? 'acyclic' : 'CYCLIC'}`);
 } else {
   process.stdout.write(JSON.stringify(data, null, 2) + '\n');

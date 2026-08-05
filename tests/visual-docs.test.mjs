@@ -204,8 +204,27 @@ t('the file inventories are the files on disk', () => {
   }
 });
 
-t('the proxy inventory is the proxy on disk', () => {
-  const onDisk = readdirSync(path.join(ROOT, 'proxy/src')).filter(f => f.endsWith('.js')).sort();
+t('the proxy inventory is the proxy on disk — or says there is none', () => {
+  /* Two platform variants are maintained: one fronted by an enforcing proxy, one calling
+     the flows directly. This test used to assume the first and crashed on the second, which
+     would have meant the atlas simply could not be built on the no-proxy branch.
+
+     Both directions are asserted, because the dangerous failure is not a missing inventory
+     — it is an inventory that disagrees with the tree. A page claiming a proxy tier this
+     repository does not ship is exactly the kind of confident wrong picture the generated-
+     documentation approach exists to prevent. */
+  const dir = path.join(ROOT, 'proxy/src');
+  const hasProxy = existsSync(dir);
+  assert.equal(P.backend.present, hasProxy,
+    hasProxy ? 'the tree has a proxy but the dataset denies it'
+             : 'the dataset claims a proxy tier this tree does not ship');
+
+  if (!hasProxy) {
+    assert.deepEqual(P.backend.modules, [], 'no proxy on disk, so no modules may be listed');
+    assert.ok(P.backend.note, 'the absence must be stated, not left as a silent zero');
+    return;
+  }
+  const onDisk = readdirSync(dir).filter(f => f.endsWith('.js')).sort();
   assert.deepEqual(P.backend.modules.map(m => m.name).sort(), onDisk);
 });
 

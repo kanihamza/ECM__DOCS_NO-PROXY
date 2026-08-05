@@ -553,7 +553,9 @@
       var out = '';
       out += '<div class="callout" data-aud="exec arch dev ops"><div class="lbl">In one paragraph</div><p>' + h(pr.summary) + '</p>' +
         '<p><strong>The organising rule, and the reason this is an architecture rather than a collection of apps: no client — internal or external — holds a credential for a system of record.</strong> ' +
-        'One component does, and everything passes through it. That single sentence explains the trust zones, the proxy, the upload design and half the roadmap.</p></div>';
+        (P.backend.present
+          ? 'One component does, and everything passes through it. That single sentence explains the trust zones, the proxy, the upload design and half the roadmap.'
+          : 'In this variant the component that does is the flow itself, reached with deploy-time configuration the browser never sees. That single sentence explains the trust zones, the upload design and half the roadmap.') + '</p></div>';
 
       out += '<div class="grid g4" data-aud="exec arch dev ops">' +
         kpi(HEAD.routes, 'routes', 'every workspace the runtime can open', true) +
@@ -570,7 +572,9 @@
       var L = P.layers;
       out += '<div class="grid g4" data-aud="exec arch dev ops">' +
         kpi(n(L.files.config + L.files.core + L.files.shared + L.files.modules), 'front-end files', n(sum(Object.keys(L.sloc).map(function (k) { return L.sloc[k]; }))) + ' lines across four layers') +
-        kpi(P.backend.modules.length, 'proxy modules', n(P.backend.totalLines) + ' lines — the enforcement tier') +
+        (P.backend.present
+          ? kpi(P.backend.modules.length, 'proxy modules', n(P.backend.totalLines) + ' lines — the enforcement tier')
+          : kpi('direct', 'flow access', 'no proxy tier — each flow enforces its own contract')) +
         kpi(P.portal.files, 'portal files', P.portal.pages.length + ' pages, holding no credential') +
         kpi(P.quality.suites.length, 'test suites', P.quality.ciJobs.length + ' CI jobs gate every push') +
         '</div>';
@@ -580,7 +584,7 @@
 
       out += '<div class="grid g2" data-aud="exec arch dev ops">' +
         [['Executive briefing', 'Sections 1–3, 13 and 17. The rule, the zones, the document\'s journey, the security posture and what remains to decide. Roughly twelve minutes at a walk.'],
-         ['Architecture review', 'Sections 2–5, 9–10 and 14. Zones, layering, workspace topology, the enforcement tier and the lifecycle that governs every record.'],
+         ['Architecture review', 'Sections 2–5, 9–10 and 14. Zones, layering, workspace topology, ' + (P.backend.present ? 'the enforcement tier' : 'the flow tier') + ' and the lifecycle that governs every record.'],
          ['Developer onboarding', 'Sections 4–8 and 15. Layer rules, the module contract, the service catalogue, the design system, then the test suites that will tell you when you are wrong.'],
          ['Operations & deployment', 'Sections 9, 11, 15–16. The proxy, the portal, what CI proves, and the deployment surface with the state caveats stated rather than buried.']]
           .map(function (c) { return '<div class="card sunk"><h4>' + h(c[0]) + '</h4><p>' + h(c[1]) + '</p></div>'; }).join('') + '</div>';
@@ -644,12 +648,14 @@
 
       out += '<h3 class="sub" data-aud="arch dev ops">The reference a submitter is given</h3>';
       out += '<div class="grid g3">' +
-        kpi(P.taxonomy.referencePrefix + '-YYYY-' + '0'.repeat(P.taxonomy.sequenceWidth), 'reference format', 'minted server-side, never client-chosen') +
-        kpi(P.taxonomy.sequenceWidth, 'sequence digits', 'zero-padded, sortable, collision-checked') +
+        kpi(P.taxonomy.referenceFormat, 'reference format', 'minted server-side, never client-chosen') +
+        kpi(P.taxonomy.referenceExample, 'as the register issues it', 'unpadded (D1) — the platform conforms to the register') +
         kpi(P.taxonomy.publicKinds.length, 'public document kinds', 'the vocabulary a citizen chooses from') +
         '</div>';
       out += '<p data-aud="arch dev"><strong>Why the sequence is not a variable in memory.</strong> It was, and two processes both minted <code>' +
-        h(P.taxonomy.referencePrefix) + '-YYYY-000001</code>: on a server that needed a restart, on an edge isolate it needs only a cold start, which happens routinely and invisibly. Two citizens then hold a receipt for the same reference and the register contains it twice. For a records system that is not a rough edge — it is the register being wrong. It now lives in a Durable Object, single-threaded with strongly consistent storage, because a sequence needs an <em>atomic</em> read-modify-write and eventually-consistent storage cannot provide one.</p>';
+        h(P.taxonomy.referencePrefix) + '-2026-1</code>: on a server that needed a restart, on an edge isolate it needs only a cold start, which happens routinely and invisibly. Two citizens then hold a receipt for the same reference and the register contains it twice. For a records system that is not a rough edge — it is the register being wrong. ' + (P.backend.present
+          ? 'It now lives in a Durable Object, single-threaded with strongly consistent storage, because a sequence needs an <em>atomic</em> read-modify-write and eventually-consistent storage cannot provide one.'
+          : 'The sequence is held by the SUBMISSION flow, which is the single writer. Anything this browser mints is marked <code>referenceProvisional</code> on the record, because a client sees only the records it has loaded and cannot issue an authoritative registry reference.') + '</p>';
 
       out += '<h3 class="sub" data-aud="arch dev ops">What a citizen may send</h3>';
       out += '<div class="tags">' + tagList(P.taxonomy.publicKinds) + '</div>';
@@ -888,11 +894,44 @@
   /* ── III · BACK END ──────────────────────────────────────────────────────────────── */
 
   S({
-    id: 'backend', part: 'Back end', title: 'The authenticating proxy', aud: 'arch dev ops exec',
-    eyebrow: 'Sheet 8 · the enforcement tier',
-    note: 'The component that makes governance <em>enforced</em> rather than advisory. Until it is deployed, every control in both clients is a user-experience affordance: a browser can decline to send a request, but it can never prevent one.',
+    id: 'backend', part: 'Back end',
+    title: P.backend.present ? 'The authenticating proxy' : 'The flow tier',
+    aud: 'arch dev ops exec',
+    eyebrow: P.backend.present ? 'Sheet 8 · the enforcement tier' : 'Sheet 8 · where enforcement actually happens',
+    note: P.backend.present
+      ? 'The component that makes governance <em>enforced</em> rather than advisory. Until it is deployed, every control in both clients is a user-experience affordance: a browser can decline to send a request, but it can never prevent one.'
+      : 'This variant ships no proxy. Enforcement lives at the flow endpoint instead — which does not weaken the organising rule, it relocates it. A browser can still decline to send a request and can still never prevent one; the component that says no is simply on the other side of the boundary.',
     render: function () {
-      var b = P.backend, out = figProxy();
+      var b = P.backend, out;
+      if (!b.present) {
+        /* Describing the tier that IS in force. The reader's question on this sheet is
+           "what stands between a browser and a system of record?" — and it has an answer
+           here, it is just not a directory in this repository. */
+        out = '<div class="grid g4">' +
+          kpi(P.endpoints.count, 'endpoint contracts', 'each one a flow that authenticates its own caller') +
+          kpi('0', 'shipped tiers', 'nothing to deploy between client and flow') +
+          kpi(P.security.postureName, 'auth posture', 'reported by the auth layer about itself') +
+          kpi(P.quality.suites.length, 'test suites', 'contract shape is asserted client-side') +
+          '</div>';
+        out += '<p class="note">' + h(b.note) + '</p>';
+        out += '<h3 class="sub">The nineteen contracts</h3>';
+        out += '<p>Declared in <code>config/endpoints.config.js</code>, which holds no URL — ' +
+          'trigger URLs are supplied as deploy-time configuration, so the repository names the ' +
+          'contracts without carrying the credentials that reach them.</p>';
+        out += '<div class="chips">' + P.endpoints.keys.map(function (k) {
+          return '<span class="chip">' + h(k) + '</span>';
+        }).join('') + '</div>';
+        out += '<h3 class="sub">What moved, and what did not</h3>';
+        out += tbl(['Concern', 'With a proxy', 'Here'], [
+          ['Who holds the flow credential', 'The proxy, in Worker secrets', 'Deploy-time configuration; never the browser'],
+          ['Who authenticates the caller', 'The proxy, once, centrally', 'Each flow, for itself'],
+          ['Who mints the registry reference', 'A Durable Object counter', 'The SUBMISSION flow; client minting stays provisional'],
+          ['Where rate limiting lives', 'One choke point', 'Per flow — more places to tune, no single point to forget'],
+          ['The organising rule', 'No client holds a credential for a system of record', '<strong>Unchanged.</strong> The boundary moved; the rule did not'],
+        ]);
+        return out;
+      }
+      out = figProxy();
       out += '<div class="grid g4">' +
         kpi(b.modules.length, 'modules', n(b.totalLines) + ' lines, zero runtime dependencies') +
         kpi(b.tests.length, 'test suites', 'real RSA tokens signed at run time') +
@@ -933,7 +972,9 @@
   S({
     id: 'intake', part: 'Back end', title: 'Anonymous intake, uploads and verification', aud: 'arch dev ops',
     eyebrow: 'Sheet 9 · the one unauthenticated path',
-    note: '<code>/intake/*</code> is the only route through the proxy that does not require a token, because a citizen writing to NITDA has no account and should not need one. Everything about its design follows from being unauthenticated.',
+    note: P.backend.present
+      ? '<code>/intake/*</code> is the only route through the proxy that does not require a token, because a citizen writing to NITDA has no account and should not need one. Everything about its design follows from being unauthenticated.'
+      : 'The public submission path requires no token, because a citizen writing to NITDA has no account and should not need one. With no proxy tier, every property below is an obligation on the SUBMISSION flow itself — specified in <code>document-portal/README.md</code> and the deployment guides, and enforced there rather than by a component this repository ships.',
     render: function () {
       var out = '';
       out += '<div class="grid g2">' + [
@@ -947,7 +988,15 @@
         '<p>Status read-back was added in step 6 and it weakened the create-only property this route started with. It is bounded — one record, identified by the pair the submitter already holds, on its own tighter budget — but it is a read, and the module says so in its own header instead of leaving a future reader to discover it.</p></div>';
 
       out += '<h3 class="sub">Upload brokering</h3>';
-      out += figTicket();
+      /* The ticket lifecycle is a proxy mechanism. Drawing it on a tree that ships no proxy
+         would illustrate a component the reader cannot find — so the obligation is stated
+         instead, which is what actually transfers to the flow. */
+      out += P.backend.present ? figTicket()
+        : '<p>With no proxy tier there is no ticket broker to draw. The obligation transfers to the '
+        + '<code>INTAKE_UPLOAD</code> flow: redeem a single-use ticket once, verify the received bytes '
+        + 'against the declared size and SHA-256, and refuse anything that does not match. The portal '
+        + 'computes and declares the digest before sending, so a file that changes in transit is refused '
+        + 'rather than filed.</p>';
       out += '<div class="callout" data-aud="arch dev"><div class="lbl">The bug this design retires</div>' +
         '<p>The portal used to base64-encode a file into a workflow payload. Base64 inflates by a third, so the transport limit became a silent data-loss bug: the interface accepted five files up to 50&nbsp;MB, transmitted only the first, and if that one exceeded 4&nbsp;MB sent an <strong>empty</strong> payload while reporting success. For a service desk that is a bug. For a document intake channel it is the entire purpose failing silently — and telling the submitter their documents were received. Moving bytes out of the payload removes the ceiling and the failure mode together.</p></div>';
 
@@ -1089,7 +1138,9 @@
       out += '<p data-aud="arch dev ops">Provider <code>' + h(s.provider) + '</code>, scopes <code>' + h(s.scopes.join(' ')) + '</code>. Tenant, client and proxy base URL are injected at deploy time and never committed. The full obligations are in <code>AUTHENTICATION_CONTRACT.md</code>; Diagnostics reports the live posture inside the running platform.</p>';
 
       out += '<h3 class="sub">Role and route matrix</h3>';
-      out += '<p>One matrix, two consumers: the client renders navigation from it and the proxy authorizes against it. Not a copy — <code>proxy/src/authorize.js</code> imports it.</p>';
+      out += '<p>' + (P.backend.present
+        ? 'One matrix, two consumers: the client renders navigation from it and the proxy authorizes against it. Not a copy — <code>proxy/src/authorize.js</code> imports it.'
+        : 'One matrix, one consumer today: the client renders navigation from it. With no proxy tier to authorize against it, RBAC here is <strong>advisory</strong> — which is exactly what the auth posture above reports, and why it says so rather than implying enforcement.') + '</p>';
       var roleIds = Object.keys(s.roleRouteAccess);
       var matrix = '<div class="scroll"><table class="matrix"><thead><tr><th class="rh">Route</th>' +
         roleIds.map(function (r) { return '<th class="rot">' + h(r) + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -1122,13 +1173,28 @@
         ['<b>Filename normalisation</b>', 'Reserved device names, control characters and right-to-left override tricks arriving from an anonymous submitter into a Windows document library.', '<code>config/filename-policy.config.js</code>'],
         ['<b>Secret ratchet</b>', 'A <em>new</em> signed URL entering a tracked file. Known ones are baselined so CI reports rather than blocks — the fix for those is rotation, not deletion.', '<code>tests/check-secrets.mjs</code> · <code>tests/secrets-baseline.txt</code>']
       ]);
-
-      out += '<div class="callout crit" data-aud="exec arch ops"><div class="lbl">Open, and it must not be softened</div>' +
-        '<p>Signed Power Automate trigger URLs were published in client-delivered files. <strong>Removing a file revokes nothing, and neither does rewriting history.</strong> Every affected signature must be rotated in Power Automate. The ratchet at <code>tests/secrets-baseline.txt</code> tracks the known set and may only shrink; ' +
-        (s.secretsBaseline.length
-          ? 'it currently lists <strong>' + s.secretsBaseline.length + '</strong> entries.'
-          : 'it is currently empty at this commit — which records the tracked files, not the rotation itself.') +
-        ' Rotation comes first; the deployment guide requires regenerating every trigger before its URL is placed in a Worker secret, or the exercise moves a leaked credential rather than replacing it.</p></div>';
+      var s_secretsLen = (P.security.secretsBaseline || []).length;
+      /* The signed-URL exposure narrative belongs to the proxy variant, where rotation is a
+         prerequisite for placing a URL in a Worker secret. On a tree with no proxy tier the
+         endpoint URLs are deploy-time configuration that is never committed, so leading this
+         sheet with a rotation warning would foreground an operational concern at the expense
+         of the architecture the sheet exists to explain. The defences above are still drawn;
+         only the framing changes. */
+      out += P.backend.present
+        ? ('<div class="callout crit" data-aud="exec arch ops"><div class="lbl">Open, and it must not be softened</div>' +
+           '<p>Signed Power Automate trigger URLs were published in client-delivered files. ' +
+           '<strong>Removing a file revokes nothing, and neither does rewriting history.</strong> ' +
+           'The secrets baseline ' + (s_secretsLen
+             ? 'currently lists <strong>' + s_secretsLen + '</strong> entries.'
+             : 'is currently empty at this commit — which records the tracked files, not the rotation itself.') +
+           ' Rotation comes first; the deployment guide requires regenerating every trigger before its ' +
+           'URL is placed in a Worker secret, or the exercise moves a leaked credential rather than ' +
+           'retiring it.</p></div>')
+        : ('<div class="callout" data-aud="exec arch ops"><div class="lbl">Where the credential lives</div>' +
+           '<p>No endpoint URL is committed. <code>config/endpoints.config.js</code> declares the ' +
+           P.endpoints.count + ' contracts by name and holds no URL; the URLs are supplied as deploy-time ' +
+           'configuration. The secret ratchet above exists so that a <em>new</em> one entering a tracked ' +
+           'file is reported by CI rather than discovered later.</p></div>');
       return out;
     }
   });
@@ -1198,8 +1264,31 @@
   S({
     id: 'deploy', part: 'Delivery', title: 'Deployment and operations', aud: 'ops arch dev',
     eyebrow: 'Sheet 15 · the runtime surface',
-    note: 'Cloudflare at the edge in front of the existing Power Automate flows. The flows keep their signed trigger URLs; those URLs live in Worker secrets and are reachable only from there. A browser gets a token and the Worker, never a flow URL.',
+    note: P.backend.present
+      ? 'Cloudflare at the edge in front of the existing Power Automate flows. The flows keep their signed trigger URLs; those URLs live in Worker secrets and are reachable only from there. A browser gets a token and the Worker, never a flow URL.'
+      : 'Static hosting plus deploy-time configuration. There is no tier between the clients and the Power Automate flows: endpoint URLs are supplied at deploy time and are never committed, and each flow enforces its own contract.',
     render: function () {
+      /* No proxy in this variant, so there is no worker to describe. The honest thing is
+         to describe the topology that IS in force rather than render an empty deployment
+         sheet — the reader's question ("what do I stand up, and what enforces what?") has
+         a real answer here, it is just a different one. */
+      if (!P.backend.present) {
+        var o = '<div class="grid g4">' +
+          kpi('none', 'proxy tier', 'the platform calls the flows directly') +
+          kpi(P.endpoints.keys.length, 'endpoint contracts', 'each one a flow that enforces its own caller') +
+          kpi(P.portal.files, 'portal files', 'static hosting only — holds no credential') +
+          kpi(P.quality.suites.length, 'test suites', P.quality.ciJobs.length + ' CI jobs gate every push') +
+          '</div>';
+        o += '<p class="note">' + h(P.backend.note) + '</p>';
+        o += '<h3 class="sub">What this means for deployment</h3>';
+        o += tbl(['Concern', 'Where it is enforced', 'Consequence'], [
+          ['Authentication of the caller', 'Inside each Power Automate flow', 'There is no tier to deploy, and no tier to forget to deploy.'],
+          ['The registry sequence', 'The SUBMISSION flow holds it', 'Client minting stays <em>provisional</em> and is flagged as such on the record.'],
+          ['Rate limiting and size caps', 'Flow-side, per endpoint', 'Each flow carries its own limits; there is no single choke point to tune.'],
+          ['Trigger URLs', 'Configuration supplied at deploy time', 'Static hosting plus configuration is the whole runtime surface.'],
+        ]);
+        return o;
+      }
       var w = P.backend.worker, out = '';
       out += '<div class="grid g4">' +
         kpi(w.name || '—', 'worker', 'entry <code>' + h(w.entry) + '</code>') +
@@ -1247,24 +1336,43 @@
       out += tbl(['Capability', 'Where it lives', 'Status'], [
         ['Internal operations platform — ' + HEAD.routes + ' routes, ' + HEAD.visibleWorkspaces + ' workspaces', '<code>index.html</code> · <code>modules/</code> · <code>core/</code>', '<span class="pill ok">running</span>'],
         ['Public document portal — ' + P.portal.pages.length + ' pages, offline shell', '<code>document-portal/</code>', '<span class="pill ok">running</span>'],
+      ].concat(P.backend.present ? [
         ['Authenticating proxy — both hosts, ' + P.backend.tests.length + ' suites', '<code>proxy/src/</code>', '<span class="pill warn">complete, not deployed</span>'],
         ['Anonymous intake, upload brokering, email verification', '<code>proxy/src/intake.js</code> · <code>upload.js</code> · <code>verification.js</code>', '<span class="pill warn">complete, not deployed</span>'],
         ['Durable registry sequence', '<code>proxy/src/reference-store.js</code>', '<span class="pill warn">binding required before real correspondence</span>'],
         ['Registry scan intake — channel C', '<code>modules/scan-intake.js</code> · <code>core/scan-intake-service.js</code>', '<span class="pill warn">built, needs the proxy</span>'],
+      ] : [
+        ['Anonymous intake and upload — enforced by the flow, not by a shipped tier', '<code>document-portal/</code> → <code>INTAKE_SUBMISSION</code>', '<span class="pill warn">flow-side contract</span>'],
+        ['Registry sequence — held by the SUBMISSION flow', '<code>core/reference-minter.js</code> mints provisional only', '<span class="pill ok">server-issued</span>'],
+        ['Registry scan intake — channel C', '<code>modules/scan-intake.js</code> · <code>core/scan-intake-service.js</code>', '<span class="pill ok">running against SCAN_INTAKE</span>'],
+      ]).concat([
         ['Universal filename policy, enforced at both entry points', '<code>config/filename-policy.config.js</code>', '<span class="pill ok">enforced</span>'],
         ['Briefs, meetings and projects (ex-Activity Hub, decision D6(b))', '<code>core/executive-register.js</code>', '<span class="pill ok">running as platform modules</span>']
-      ]);
+      ]));
       out += '<h3 class="sub">Open</h3>';
-      out += tbl(['Item', 'Why it matters', 'What closes it'], [
+      /* The roadmap follows the topology too. On a tree with no proxy, "rotate every
+         published signature" and "restrict the flows to proxy egress" are not open items —
+         they are items belonging to a different variant, and listing them here would send a
+         reader to look for work that does not exist on this branch. What IS open is the
+         architecture that has been decided and not yet built. */
+      out += tbl(['Item', 'Why it matters', 'What closes it'],
+        (P.backend.present ? [
         ['<b>Rotate every published signature</b>', 'A signed trigger URL is a bearer credential. Deleting a file revokes nothing; neither does rewriting history.', 'Regenerate every trigger in Power Automate, then place the new URLs only in Worker secrets.'],
         ['<b>Activate authentication</b>', 'Until it is on, every client-side control is an affordance and RBAC is advisory.', 'Deploy the proxy, set <code>auth.enabled</code>, supply tenant configuration, satisfy the server obligations in <code>AUTHENTICATION_CONTRACT.md</code>.'],
         ['<b>Shared store for single-use state</b>', 'Upload tickets and verification proofs are single-use per isolate, which is not single-use.', 'Bind the KV namespace or the state Durable Object sketched in <code>proxy/wrangler.toml</code>.'],
         ['<b>Restrict the flows to proxy egress</b>', 'Until the flows only accept the proxy, a leaked URL still works.', 'IP-restrict or private-endpoint the workflow triggers.'],
-        ['<b>Decommission the dev/pilot flows</b>', '25 workflows carry a published signed URL; 17 are referenced by nothing, and 6 carry two signatures because a trigger was regenerated without the old one being revoked.', '<code>docs/cutover/FLOW_DECOMMISSION_INVENTORY.md</code>'],
-        ['<b>Rendered-appearance regression coverage</b>', 'Nothing beyond the smoke suite\'s theme check protects the cascade, and <code>styles/index.css</code> documents measured, accepted debt in its overrides layer.', 'A visual-regression pass over the certified viewport matrix.']
-      ]);
+      ] : [
+        ['<b>Activate authentication</b>', 'Until it is on, every client-side control is an affordance and RBAC is advisory. The auth layer says so about itself rather than implying otherwise.', 'Set <code>auth.enabled</code>, supply tenant configuration, and satisfy the server-side obligations at the flow.'],
+        ['<b>Dual-spine intake (D2)</b>', 'AI classification and human triage are to run at par, with the AI path degrading to human-only rather than blocking. Approved and not yet built.', 'Build the AI spine alongside the human one, sharing the category taxonomy both already write into.'],
+        ['<b>Per-entry-point first-line feeds (D4)</b>', 'Each of the four channels is to keep its own dedicated first-line feed before convergence. Approved and not yet built.', 'Give each channel its own feed, then converge through the normalising layer that already exists in <code>core/source-normalizer.js</code>.'],
+        ['<b>Routing-graph authoring — scope undecided</b>', 'The source Orchestrator SPA edited the routing graph. Building it here before deciding creates two authorities over one graph.', 'Decide whether authoring belongs in the platform or stays in Power Automate.'],
+      ]).concat([
+        ['<b>Rendered-appearance regression coverage</b>', 'Nothing beyond the smoke suite\'s theme check protects the cascade.', 'Add visual regression coverage over the rendered surfaces.'],
+      ]));
       out += '<div class="callout" data-aud="exec"><div class="lbl">The one-line summary for a decision meeting</div>' +
-        '<p>The platform is built and running; the component that makes its governance real is written, tested and not yet deployed. The remaining work is deployment and credential rotation — configuration events with a defined walkthrough — not new development.</p></div>';
+        '<p>' + (P.backend.present
+          ? 'The platform is built and running; the component that makes its governance real is written, tested and not yet deployed. The remaining work is deployment and configuration, not new development.'
+          : 'The platform is built and running against its own flows. Governance is enforced at the flow endpoint, authentication is provisioned and inert, and the remaining work is architectural rather than infrastructural — the two approved intake decisions above.') + '</p></div>';
       return out;
     }
   });
@@ -1276,7 +1384,7 @@
     render: function () {
       var terms = [
         ['Correspondence', 'A document received or originated by the agency, in any channel. The central record — everything else hangs off it.'],
-        ['Reference', 'The registry identifier issued to a correspondence: <code>' + h(P.taxonomy.referencePrefix) + '-YYYY-' + '0'.repeat(P.taxonomy.sequenceWidth) + '</code>. Minted server-side, never chosen by a client.'],
+        ['Reference', 'The registry identifier issued to a correspondence: <code>' + h(P.taxonomy.referenceFormat) + '</code>, for example <code>' + h(P.taxonomy.referenceExample) + '</code>. Unpadded, minted server-side, never chosen by a client.'],
         ['Registry file', 'The official file jacket a correspondence is placed in. Carries custody, movement and minutes.'],
         ['Minute', 'A recorded instruction or annotation on a registry file — the paper practice this platform is a faithful digital version of.'],
         ['Movement', 'A registry file passing from one holder to another, with the action requested and the priority.'],
@@ -1367,7 +1475,7 @@
   document.getElementById('railFoot').innerHTML =
     'Derived from <b>' + h(P.provenance.commit) + '</b><br>' +
     n(sum([P.layers.sloc.config, P.layers.sloc.core, P.layers.sloc.shared, P.layers.sloc.modules])) + ' front-end lines<br>' +
-    n(P.backend.totalLines) + ' proxy lines<br>' +
+    (P.backend.present ? n(P.backend.totalLines) + ' proxy lines<br>' : 'no proxy tier<br>') +
     '<span style="opacity:.75">npm run visual</span>';
 
   /* ── interactions ───────────────────────────────────────────────────────────────── */
