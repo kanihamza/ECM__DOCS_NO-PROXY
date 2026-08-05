@@ -65,7 +65,12 @@ async function runAiTriage(r,el,render){
   UIState.set('correspondence',{aiBusy:true}); render(el);
   let proposal;
   try{
-    const res=await invokeData('AI_DOC_ANALYSIS',{operation:'classify',referenceId:r.referenceId||String(r.id),subject:r.subject,remarks:r.remarks});
+    /* Bounded deliberately, and far below the contract's own 90s. This proposal is
+       ADVISORY: an officer who asked for a suggestion and is still waiting a minute later
+       has been crippled by it just as surely as if it had thrown, and the panel would sit
+       on "Analysing…" while they wondered whether to trust it. Failing fast to
+       "unavailable" is the behaviour D2 asks for — the human moves on. */
+    const res=await invokeData('AI_DOC_ANALYSIS',{operation:'classify',referenceId:r.referenceId||String(r.id),subject:r.subject,remarks:r.remarks},{timeoutMs:8000,retry:0});
     proposal=aiProposal(res);
   }catch(e){
     /* The catch is the point of the whole decision. An endpoint that is missing, refusing or

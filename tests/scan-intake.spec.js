@@ -107,9 +107,15 @@ test.describe('registry scan intake', () => {
     // Assert the substance, not the sentence. The panel must name what is missing and what
     // setting it would enable — an earlier version of this test pinned one phrase of the
     // copy, so rewording the panel broke it while the behaviour was never in question.
+    /* Variant-agnostic on purpose. One variant is unavailable because no proxy is
+       configured, the other because no scan endpoint is; the assertion is about the panel
+       naming WHAT is missing and WHICH setting fixes it, which is true of both. An earlier
+       version pinned one phrase of the copy and broke when the copy was reworded, while the
+       behaviour was never in question. */
     expect(text, 'the reason must be stated, not merely the symptom')
-      .toMatch(/No scan endpoint is configured/);
-    expect(text, 'and it must name the setting that fixes it').toMatch(/SCAN_INTAKE/);
+      .toMatch(/No (?:proxy|scan endpoint) is configured/);
+    expect(text, 'and it must name the setting that fixes it')
+      .toMatch(/proxyBaseUrl|SCAN_INTAKE/);
     await expect(page.locator('[data-files]')).toBeDisabled();
   });
 
